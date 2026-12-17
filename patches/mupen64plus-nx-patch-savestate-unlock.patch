@@ -1,0 +1,24 @@
+From: dArkOS RG52 Mini port
+Subject: A save state without Mupen64Plus's signature no longer leaves the state lock held
+
+savestates_load_m64p() takes savestates_lock, and in the libretro build
+returns at a wrong signature ("M64+SAVE") without releasing it: the next
+save, load or rewind then waited for it for ever, and the game froze.
+Every other early return of the function releases it. Found by GammaOS
+(retroarch-nano 1.0.2, its patch 0011); the same code in libretro's
+develop branch as of 2026-12-16.
+
+--- a/mupen64plus-core/src/main/savestates.c
++++ b/mupen64plus-core/src/main/savestates.c
+@@ -270,6 +270,11 @@
+     if(strncmp((char *)curr, savestate_magic, 8)!=0)
+     {
+         main_message(M64MSG_STATUS, OSD_BOTTOM_LEFT, "Savestate is not a valid Mupen64plus savestate.");
++#ifdef USE_SDL
++        SDL_UnlockMutex(savestates_lock);
++#else
++        pthread_mutex_unlock(&savestates_lock);
++#endif
+         return 0;
+     }
+ #endif
