@@ -3,6 +3,8 @@ dArkOS: Vulkan: a shadow map unit holding a texture of another format gets the e
 From GammaOS 1.5.1's azahar-nano 1.0.9 (the GammaOS 1.5.1 source archive), ported onto
 1.13's tree (Azahar 2127.0.1 with azahar-patch-000..035).
 
+Ported to Azahar 2127.1.1 for dArkOS 1.14 (2026-12-17): the same change, only its @@ line numbers moved: vk_texture_runtime.h gained 6 lines above it (upstream's GetResourceRecycleTick, 4a075e420).
+
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 index 1f834d94..8454456d 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
@@ -65,7 +67,7 @@ diff --git a/src/video_core/renderer_vulkan/vk_texture_runtime.h b/src/video_cor
 index 2f7ad0e2..07f755cb 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_runtime.h
 +++ b/src/video_core/renderer_vulkan/vk_texture_runtime.h
-@@ -283,6 +283,11 @@ public:
+@@ -289,6 +289,11 @@ public:
          return ImageView(ViewType::Stencil);
      }
  

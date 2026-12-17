@@ -70,7 +70,17 @@ bitness="$(getconf LONG_BIT)"
 # shader disk cache whose last entry was cut off is trimmed to its whole entries. With 1.13's
 # profile: the same fps as 1.13 on Castlevania, Luigi's Mansion, Super Mario 3D Land and Sonic
 # Generations (RG52 Mini, 2026-12-17).
-TAG="2127.0.1"
+# 036 (2026-12-17, for 1.14) is rfandango's b6b716b9e4 from llj503's tree: the ARM64 shader JIT kept
+# its return addresses below the stack pointer (post-indexed stores at -16), where they could be
+# overwritten before CALL, EX2 or LG2 returned. The same fps and CPU on the four games, no new crash.
+# 2026-12-17 (for 1.14, the owner: if not worse, with a new profile): on 2127.1.1. The series ported
+# (each patch's header says how): 000 undoes upstream's new right eye disabler (5f885223e), which
+# GammaOS's code and 009, 013, 014 and 020 do not fit, and keeps 2127.0.1's; 034 now also leaves
+# VK_EXT_robustness2 off the device the core makes for RetroArch, which 2127.1.1 (aee5fcfcf) gave
+# null descriptors: every game crashed at its start in libmali without that. Against 2127.0.1 with
+# 036, both warm: Castlevania 58.7-59.5 against 55.1-58.9 (only the first seconds differ, shaders),
+# Luigi's Mansion, Super Mario 3D Land and Sonic Generations 60 against 60, the same CPU.
+TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
 # on an RG52 Mini with an instrumented build of this recipe (2026-10-20),
@@ -93,8 +103,12 @@ NANO="8d68e5ecaab"
 # main thread 1-2 points of a core less (3D Land 37 against 38%, Luigi's
 # Mansion 36-37 against 38%), the GPU thread up to 4 (Sonic Generations 10-11
 # against 14%). The core's crash on exit still leaves its profile written.
-PGO="pgo/azahar-nano-2127-20261127.profdata.gz"
-PGO_SHA256="6bc737fde2393867de0f22a49b6ab7c5e231de22b1111a262903526141c82b2a"
+# 2026-12-17 (2127.1.1): that profile merged with one trained on 2127.1.1 the same way (the four
+# games, 150 s each; Super Mario 3D Land's run done again, as its first one crashed on exit before
+# the profile was written), the new runs weighted 8 so both carry about the same total count. Against
+# the 2127 profile on the same core: the same fps, the same CPU.
+PGO="pgo/azahar-nano-21271-20261217.profdata.gz"
+PGO_SHA256="8b9c702aedd83cc4561c4ba9d0af1a664f9af8c036096ef108fddf7725ca6718"
 
 	# Libretro Azahar (Nintendo 3DS) build
 	if [[ "$var" == "azahar" ]] && [[ "$bitness" == "64" ]]; then

@@ -6,11 +6,13 @@ libretro_vk.cpp's CreateVulkanDevice with its own shorter extension list, so the
 pointers stayed null: with malisx2 0.7.1 offering EDS3, Super Mario 3D Land and Luigi's Mansion
 jumped to address 0. The negotiated device's extensions are now handed to the Instance.
 
+Ported to Azahar 2127.1.1 for dArkOS 1.14 (2026-12-17): the same change, only its @@ line numbers moved: libretro_vk.cpp's CreateVulkanDevice gained 85 lines above it (upstream's device features, aee5fcfcf).
+
 diff --git a/src/citra_libretro/libretro_vk.cpp b/src/citra_libretro/libretro_vk.cpp
 index 0a4c66eb..3532960e 100644
 --- a/src/citra_libretro/libretro_vk.cpp
 +++ b/src/citra_libretro/libretro_vk.cpp
-@@ -198,6 +198,8 @@ bool CreateVulkanDevice(struct retro_vulkan_context* context, VkInstance instanc
+@@ -283,6 +283,8 @@ bool CreateVulkanDevice(struct retro_vulkan_context* context, VkInstance instanc
          LOG_CRITICAL(Render_Vulkan, "vkCreateDevice failed: {}", static_cast<int>(result));
          return false;
      }
