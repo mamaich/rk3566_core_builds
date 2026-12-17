@@ -25,7 +25,17 @@ bitness="$(getconf LONG_BIT)"
 # on dcbf, an Arm64 emitter fix, EFB/XFB clears faster, interpreter carry fixes, AX surround and
 # de-pop fixes, GameCube microphone settings, a hang of quickly stopped games fixed. The ND Demo:
 # 50.3 and 50.2 fps against 50.3 and 49.4 for db2afcb, the same picture (2026-11-21).
-TAG="b2c2c21e58d4acc5de49e8c7d3bc76c8e34f6476"
+# master of 2026-12-14 (a33da04, 79 commits after b2c2c21), the owner's word of 2026-12-17 (take if not
+# worse): an ARM64 JIT fix (fctiwx NaN), the JIT register cache reworked, evdev polling with poll(),
+# NetPlay and BBA bounds checks, a fix of Load State Last N. Master removed the ALSA and PulseAudio
+# sound backends, so cubeb is on now (ENABLE_CUBEB, its ALSA backend; ENABLE_ALSA is gone). Cubeb's
+# source comes by CMake's FetchContent at configure (github.com/mozilla/cubeb at the commit Dolphin
+# names, and its submodules): the build needs the network there too. On an RG52 Mini (2026-12-17),
+# both with sound, after a warm-up, 3 rounds: Galaxy 2 from the owner's savestate 25.80 fps against
+# 25.93 for b2c2c21, the Soulcalibur II demo with SyncGPU 27.97 against 27.70, the same CPU (40-41%);
+# Metroid Prime 27.3 against 27.2, the ND Demo 50.2 / 50.1 against 50.1 / 50.0; sound playing, a clean
+# exit on SIGTERM, no GPU faults.
+TAG="a33da0457293a4eafff6f7f2aabd86c739f4b58c"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)
@@ -34,8 +44,9 @@ TAG="b2c2c21e58d4acc5de49e8c7d3bc76c8e34f6476"
 # File-local functions are named in the profile by the path of their source, so it fits only a build
 # in /home/ark/rk3562_core_builds/dolphin (the image build's chroot). A new profile changes these lines
 # and with them the recipe's cache key.
-PGO="pgo/dolphin-b2c2c21-20261122.profdata.gz"
-PGO_SHA256="d67070aa0e86490272eedf02e98e3f3ab67ee0c2095ac62e4b17b340b97c66c2"
+# a33da04's profile (2026-12-17): the same three games, trained on this recipe's tree and options.
+PGO="pgo/dolphin-a33da04-20261217.profdata.gz"
+PGO_SHA256="5ceaba0382b260e488fd63f68c449cbcb6bd4c24038faef346cea6bafc3ff089"
 	# dolphin Standalone build
 	if [[ "$var" == "dolphinsa" ]] && [[ "$bitness" == "64" ]]; then
 	 cd $cur_wd
@@ -121,7 +132,6 @@ PGO_SHA256="d67070aa0e86490272eedf02e98e3f3ab67ee0c2095ac62e4b17b340b97c66c2"
              -DENABLE_NOGUI=ON \
              -DCMAKE_BUILD_TYPE=Release \
              -DDISTRIBUTOR="dArkOS" \
-             -DENABLE_ALSA=ON \
              -DENABLE_CLI_TOOL=OFF \
              -DENABLE_AUTOUPDATE=OFF \
              -DUSE_RETRO_ACHIEVEMENTS=OFF \
@@ -133,7 +143,7 @@ PGO_SHA256="d67070aa0e86490272eedf02e98e3f3ab67ee0c2095ac62e4b17b340b97c66c2"
              -DUSE_SYSTEM_GLSLANG=OFF \
              -DUSE_SYSTEM_XXHASH=OFF \
              -DUSE_UPNP=OFF \
-             -DENABLE_CUBEB=OFF \
+             -DENABLE_CUBEB=ON \
              -DENCODE_FRAMEDUMPS=OFF ..
 
              if [[ $? != "0" ]]; then
