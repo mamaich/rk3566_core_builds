@@ -3,13 +3,12 @@ zeebx: the CPU's frame into the frontend's framebuffer on the GPU path (dArkOS R
 RetroArch's gl driver on GLES presents the hardware FBO and ignores pixels: a frame the
 GPU did not draw (2D, as Action Hero 3D's opening) came out black. The frame goes up into
 an RGB565 texture and is blitted into the frontend's framebuffer. Ported on 2026-11-21 to
-v0.6.0, where the libretro frontend was translated to English; the logic is unchanged.
+v0.6.0, where the libretro frontend was translated to English, and on 2026-12-17 to v0.8.0
+(new comment text around the on_gpu line); the logic is unchanged.
 
-diff --git a/frontends/libretro/src/lib.rs b/frontends/libretro/src/lib.rs
-index 1e5f91b..cb013d2 100644
 --- a/frontends/libretro/src/lib.rs
 +++ b/frontends/libretro/src/lib.rs
-@@ -704,6 +704,9 @@ struct Core {
+@@ -704,6 +704,9 @@
      bitmasks: bool,
      /// Whether the frontend accepts a null frame when the screen did not change.
      accepts_dupe: bool,
@@ -19,7 +18,7 @@ index 1e5f91b..cb013d2 100644
      /// How many GPU frames the game had drawn on the previous frame. The engine's counter is
      /// cumulative, and the GPU may have drawn once at startup and never again: what decides is the
      /// difference between this frame and the previous one. See the comment in the block that builds
-@@ -944,6 +947,149 @@ fn request_frontend_buffer(requested_width: u32, requested_height: u32) -> Optio
+@@ -944,6 +947,149 @@
      Some((request.data.cast::<u8>(), request.pitch))
  }
  
@@ -169,7 +168,7 @@ index 1e5f91b..cb013d2 100644
  /// Writes the frame into the buffer the frontend lent, respecting its line pitch.
  ///
  /// # Safety
-@@ -2690,6 +2836,7 @@ unsafe fn load(
+@@ -2698,6 +2844,7 @@
          opened_via_z_wheel: false,
          bitmasks: false,
          accepts_dupe: false,
@@ -177,7 +176,7 @@ index 1e5f91b..cb013d2 100644
          gl_frames_before: 0,
          last_signature: None,
          last_clock_ms: 0,
-@@ -3058,7 +3205,11 @@ pub extern "C" fn retro_run() {
+@@ -3067,7 +3214,11 @@
          // On the GPU path the frontend presents the FBO it got in the callback and ignores the
          // pixel pointer. Do not copy 600 KiB or compute a CPU signature in that case: besides being
          // useless, it competed with the Mali for the same weak CPU we want to leave to the guest.
@@ -187,10 +186,10 @@ index 1e5f91b..cb013d2 100644
 +        // **With the GPU on, the CPU's frame goes out through the GPU too.** RetroArch's `gl`
 +        // driver ignores pixels when there is hardware rendering; see [`present_through_bridge`].
 +        let through_bridge = gpu_now.is_some() && !on_gpu;
-         // The console is 640×480, and that is the frame the shader expects to receive. A different
-         // size is warned about once, instead of showing up as a skewed image with no explanation.
-         if !state.warned_size && (width != 640 || height != 480) {
-@@ -3073,7 +3224,7 @@ pub extern "C" fn retro_run() {
+         // The console is 640×480 (a phone game, its phone's size), and that is the frame the
+         // shader expects to receive. A different size is warned about once, instead of showing up
+         // as a skewed image with no explanation.
+@@ -3083,7 +3234,7 @@
          // not, we deliver the same bytes again; in both cases the image really is 30.
          // **The borrowed buffer, when the frontend offers it.** Only on the software path: with
          // drawing on the GPU the FBO is what presents, and there is no CPU frame to write.
@@ -199,7 +198,7 @@ index 1e5f91b..cb013d2 100644
              true => None,
              false => request_frontend_buffer(width, height),
          };
-@@ -3098,6 +3249,14 @@ pub extern "C" fn retro_run() {
+@@ -3108,6 +3259,14 @@
              state.last_signature = Some(signature);
              same
          };

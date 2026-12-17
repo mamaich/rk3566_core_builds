@@ -16,7 +16,9 @@ bitness="$(getconf LONG_BIT)"
 # build the image downloaded stayed on a black screen.
 # e01f1dc (2026-11-17), 4 commits on: CHD hunks lent from the frontend's mapping (VFS v7),
 # libretro-common resynced.
-commit="e01f1dc83e325596b2d09e7f286b0219459433e6"
+# ad9d717 (2026-12-17), for 1.14: MADAM timing (44 ticks per CCoB), a system and CEL engine overclock
+# option, back-facing texels of arbitrary-mapped cels culled, CHD mapping hints off on old VFS.
+commit="ad9d717a44076282f059830ddf52f716bbd844d2"
 
 	# Libretro opera build
 	if [[ "$var" == "opera" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

@@ -48,7 +48,8 @@ bitness="$(getconf LONG_BIT)"
 # PGO profiles refreshed; FAAD2 and teakra vendored. Nothing new is linked; our patch applies with an
 # offset; the config keys we set are unchanged. Diddy Kong Racing DS: 60 fps, the CPU at 25% of the four
 # cores against 28% with v3.5.0 (2026-11-25).
-commit="70af4fc1a29cdc615aa93e8e1ba73d8ccc266610"
+# v4.6.0 (6e87946, 2026-12-13), for 1.14 (the owner, 2026-12-17: take the light updates).
+commit="6e87946d10732cd6d56b6399bdf4d53029086b42"
 
 	# DSperate Standalone build
 	if [[ "$var" == "dsperate" ]]  && [[ "$bitness" == "64" ]]; then

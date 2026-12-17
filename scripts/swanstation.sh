@@ -14,7 +14,8 @@ bitness="$(getconf LONG_BIT)"
 # dArkOS RG52 Mini: pinned to the commit tested on the console. Since 7bd9645 (2026-03-28) a
 # built-in copy of OpenBIOS starts a game when no PS1 BIOS is found, where the 2024 build the
 # image downloaded did not load the game at all.
-commit="631f0fb31b809e0f889d7c551fe695788e39c1d3"
+# c79458a (2026-12-13), for 1.14: the GPU rejects empty and mistyped poly-lines.
+commit="c79458aa0b1ec2b19705e4d1f2a9971db9b2590e"
 # The RK3566 rumble patch (the motor's duty cycle written to /sys/class/pwm/pwmchip0 or 1) is gone:
 # it no longer applied, and on the RG52 Mini those PWMs are the fan and the backlight, held by the
 # kernel and not exported, so it never wrote anything; the pad rumbles through RetroArch's rumble
