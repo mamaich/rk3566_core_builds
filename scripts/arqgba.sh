@@ -28,29 +28,33 @@ bitness="$(getconf LONG_BIT)"
 # interpreter while a game runs) with the two giving the same states, interrupt and fetch timing fixes, HD
 # Affine Backgrounds, layer and sound channel selection, Threaded Video off by default again, Left Stick as
 # D-Pad on by default. Apotris: 60 fps, the CPU at 8% of the four cores as with v1.8.1 (2026-11-25).
-commit="a25036608d02ac3a60521a3d5ef299c54374afb0"
+# v2.4 (57068b1, 2026-12-11), for 1.14: the project is arqGBA now (org Arqulation, the old URL
+# redirects; its Arqulators submodule has a URL relative to the clone's, so it is cloned from the new
+# one), the core arq_gba_libretro.so and its options arq_gba_* (the same 113 as armgba_*; the update to
+# 1.14 renames a user's, ota/hooks/1.14-arq-cores.sh).
+commit="57068b11427f6853af44c013e96106e15f68880c"
 
-	# Libretro armgba build
-	if [[ "$var" == "armgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
+	# Libretro arqgba build
+	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
 	 gba_rumblepatch="no"
 	 cd $cur_wd
-	  if [ ! -d "armGBA/" ]; then
-		git clone --recursive https://github.com/MagnominusGit/armGBA.git &&
-		git -C armGBA checkout -q $commit && git -C armGBA submodule update -q --init --recursive
+	  if [ ! -d "arqGBA/" ]; then
+		git clone --recursive https://github.com/Arqulation/arqGBA.git &&
+		git -C arqGBA checkout -q $commit && git -C arqGBA submodule update -q --init --recursive
 		if [[ $? != "0" ]]; then
 		  echo " "
 		  echo "There was an error while cloning the libretro git.  Is Internet active or did the git location change?  Stopping here."
 		  exit 1
 		 fi
-		cp patches/armgba-patch* armGBA/. 2>/dev/null
+		cp patches/arqgba-patch* arqGBA/. 2>/dev/null
 	  fi
 
-	 cd armGBA/
+	 cd arqGBA/
 	 
-	 armgba_patches=$(find *.patch)
+	 arqgba_patches=$(find *.patch)
 	 
-	 if [[ ! -z "$armgba_patches" ]]; then
-	  for patching in armgba-patch*
+	 if [[ ! -z "$arqgba_patches" ]]; then
+	  for patching in arqgba-patch*
 	  do
 		   patch -Np1 < "$patching"
 		   if [[ $? != "0" ]]; then
@@ -64,26 +68,26 @@ commit="a25036608d02ac3a60521a3d5ef299c54374afb0"
 	  cmake -S . -B build-aarch64 -G Ninja \
                  -DCMAKE_C_FLAGS="-march=armv8-a+crc -mtune=cortex-a53" \
                  -DCMAKE_CXX_FLAGS="-march=armv8-a+crc -mtune=cortex-a53"
-	  ninja -C build-aarch64
+	  ninja -C build-aarch64 arq_gba_libretro
 
 	  if [[ $? != "0" ]]; then
 		echo " "
-		echo "There was an error while building the newest lr-armgba core.  Stopping here."
+		echo "There was an error while building the newest lr-arqgba core.  Stopping here."
 		exit 1
 	  fi
 
-	  strip build-aarch64/armgba_libretro.so
+	  strip build-aarch64/arq_gba_libretro.so
 
 	  if [ ! -d "../cores64/" ]; then
 		mkdir -v ../cores64
 	  fi
 
-	  cp build-aarch64/armgba_libretro.so ../cores64/.
-	  cp libretro/armgba_libretro.info ../cores64/.
+	  cp build-aarch64/arq_gba_libretro.so ../cores64/.
+	  cp libretro/arq_gba_libretro.info ../cores64/.
 
 	  gitcommit=$(git log | grep -m 1 commit | cut -c -14 | cut -c 8-)
-	  echo $gitcommit > ../cores$(getconf LONG_BIT)/$(basename $PWD | tr '[:upper:]' '[:lower:]')_libretro.so.commit
+	  echo $gitcommit > ../cores64/arq_gba_libretro.so.commit
 
 	  echo " "
-	  echo "armgba_libretro.so has been created and has been placed in the rk3566_core_builds/cores64 subfolder"
+	  echo "arq_gba_libretro.so has been created and has been placed in the rk3566_core_builds/cores64 subfolder"
 	fi
