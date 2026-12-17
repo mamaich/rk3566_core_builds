@@ -55,6 +55,21 @@ bitness="$(getconf LONG_BIT)"
 # GammaOS's vertex depth after it. Note 2127 relicensed files to GPLv3. 035 is 000's code on
 # 2127's API where the merge had no conflict to show it: GPU::Execute returns a Result,
 # VirtualToPhysicalAddress takes a size, ScaleUp a sample count, images their samples.
+# 2026-12-17 (for 1.14): 037-048 are GammaOS 1.5.1's fixes in azahar-nano 1.0.9 after 000,
+# taken one by one, and one of ours (040): 037 the vertex shader's DPH and DPHI take w = 1
+# without the exact multiply too, 038 a shadow coordinate that is not a number lies outside the
+# texture, 039 a Vulkan handle moved over another frees the other's image (retired images
+# leaked), 040 the libretro Vulkan instance takes EDS2, EDS3 and dynamic vertex input only when
+# the device RetroArch negotiated has them, 041 the blank camera is grey, 042 the texture upload
+# ring is 32 MiB (128 with replacement textures; Mali pins all of it in RAM), 043 a finished
+# command buffer gives its memory back, 044 a shadow map unit holding a texture of another
+# format gets the empty map, not an assert (Captain Toad), 045 dynarmic: a coprocessor
+# instruction with no handler raises UndefinedInstruction, 046 the JIT warm-up lists are named
+# by a hash of the title's code too (a list made for another version of the game is not taken;
+# 1.13's lists are learned once more), 047 a damaged config save is formatted again, 048 a
+# shader disk cache whose last entry was cut off is trimmed to its whole entries. With 1.13's
+# profile: the same fps as 1.13 on Castlevania, Luigi's Mansion, Super Mario 3D Land and Sonic
+# Generations (RG52 Mini, 2026-12-17).
 TAG="2127.0.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
