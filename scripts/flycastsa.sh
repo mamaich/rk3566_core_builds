@@ -14,6 +14,10 @@ bitness="$(getconf LONG_BIT)"
 # patch 009 (2026-12-17, for 1.14): EasyCast 0.3.2's fast-forward of the Dreamcast SDK's wait loops
 # in the arm64 dynarec; the same fps, the SH4 thread at 69% of a core instead of 83% in Crazy Taxi's
 # attract mode and 26% instead of 48% on its title screen (FLYCAST_IDLE_SKIP=0 turns it off).
+# patch 010 (2026-12-18, for 1.14): EasyCast 0.3.3's SH4 recompiler side (SH4 registers kept in host
+# registers, a 4 GiB window over guest RAM, FIPR/FTRV in the JIT, cached MMU pages); the same fps,
+# the four cores 22% instead of 30% in Hyper Final Fight 3 and 29% instead of 33% in Crazy Taxi;
+# a game's first picture comes about 4 s later.
 TAG="v2.7"
 
 	# flycastsa build
