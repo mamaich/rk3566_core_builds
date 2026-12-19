@@ -13,7 +13,7 @@ What decides, the first that does: the environment variable sys_gammaos_azahar_n
 tests, as before); the option at Disabled; then the environment variable
 persist_gammaos_azahar_nano_nce=0 (off; unset: on). The log line "native: off (core option), the
 recompiler runs the guest" (or the variable's name) says which one turned it off. No title is off
-by itself: the Luigi's Mansion remake's black screen is the async GPU's (049, 053).
+by itself: the Luigi's Mansion remake's black screen is the async GPU's (049, 054).
 
 diff --git a/src/citra_libretro/core_settings.cpp b/src/citra_libretro/core_settings.cpp
 index ec444d432d3f6b8aa76be8a3bc7b85663fee2de3..bc9358d9c0dfbb5eabdc45daa66552c5ed38c2fc 100644

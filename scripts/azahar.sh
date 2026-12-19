@@ -80,15 +80,18 @@ bitness="$(getconf LONG_BIT)"
 # null descriptors: every game crashed at its start in libmali without that. Against 2127.0.1 with
 # 036, both warm: Castlevania 58.7-59.5 against 55.1-58.9 (only the first seconds differ, shaders),
 # Luigi's Mansion, Super Mario 3D Land and Sonic Generations 60 against 60, the same CPU.
-# 2026-12-18 (for 1.14, the owner: NCE goes in): 049-053 run the game's ARM code on the CPU itself (NCE),
+# 2026-12-18 (for 1.14, the owner: NCE goes in): 049-052 and 054 run the game's ARM code on the CPU itself (NCE),
 # gammaosnext's in-process mode of GammaOS's azahar-nano for the RG52 Mini. The kernel's PR_RG52_NCE prctl
 # (kernel_rk3562 71bd6f158, d2c382c93) runs the guest in AArch32 user mode inside the emulation thread;
 # without it the recompiler runs as before. 049 the native execution (the guest's pages viewed in the
 # low 4 GiB, its clock reads answered in the guest), 050 the kernel's config and shared pages in the
 # guest RAM, 051 system calls that change nothing answered between two runs of the guest, 052 the core
-# option Native CPU Execution (NCE): Enabled (the default) or Disabled. 053 turns the asynchronous GPU
-# off for the Luigi's Mansion remake: with interrupts raised at submit (mode 3, the Mali default) its
-# screen stays black once the guest outruns the GPU worker, as it does under NCE (gammaosnext's trace).
+# option Native CPU Execution (NCE): Enabled (the default) or Disabled. 054 is gammaosnext's fix for the
+# asynchronous GPU in mode 3 (interrupts raised at submit, the Mali default): a queued transfer's output
+# pages in the guest RAM are held, every access through the slow path that waits for the GPU worker,
+# until the job has run; the Luigi's Mansion remake's screen stayed black without it once the guest
+# outran the worker, as it does under NCE. 053 (that remake without the asynchronous GPU) was dropped for
+# it on 2026-12-19 (the owner).
 # RG52 Mini, malisx2, in the game from a state: Super Mario 3D Land with the frame limit off 122-125
 # against 116-118 core frames a second; at 60 fps the same fps with RetroArch at 70% of a core against 81%.
 TAG="2127.1.1"

@@ -40,10 +40,10 @@ view, and its batches are per thread (the GPU worker changes views too).
 On unless switched off: sys_gammaos_azahar_nano_nce=0 in the environment (=1 on). No title is
 off by itself. The Luigi's Mansion remake (2018) showed a black screen first seen with native
 execution; gammaosnext found the cause on 2026-12-18 in the async GPU in mode 3 (interrupts
-raised at submit, the default on Mali), not in native execution: the game reads memory whose
-content depends on how far the GPU worker got in host time, and a guest that runs faster than
-the worker takes a path with a null command buffer. azahar-patch-053 turns the async GPU off for
-it (GammaOS's frontend turns native execution off for these titles).
+raised at submit, the default on Mali), not in native execution: the game used the output of a
+transfer the GPU worker had not run yet, and a guest that runs faster than the worker took a
+path with a null command buffer. azahar-patch-054 holds the output of queued GPU work until the
+worker ran it (GammaOS has no title exception for it either).
 
 diff --git a/src/common/gammaos_ledger.h b/src/common/gammaos_ledger.h
 new file mode 100644
