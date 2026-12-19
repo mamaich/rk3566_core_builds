@@ -92,6 +92,11 @@ bitness="$(getconf LONG_BIT)"
 # until the job has run; the Luigi's Mansion remake's screen stayed black without it once the guest
 # outran the worker, as it does under NCE. 053 (that remake without the asynchronous GPU) was dropped for
 # it on 2026-12-19 (the owner).
+# 2026-12-19: 055 keeps the right-eye skips from showing a left-out pass (Super Mario 3D Land's flat blue top screen
+# for a few frames after a state load, more often under NCE; 112 blue frames in 25 loads before, none after) and
+# resets them at a state load; 056 refuses states of an Azahar release that saves other data (2126.2 and older: an
+# abort a moment after the load) instead of loading them misread; 057 keeps one cheat run event in the queue
+# instead of one more per state load.
 # RG52 Mini, malisx2, in the game from a state: Super Mario 3D Land with the frame limit off 122-125
 # against 116-118 core frames a second; at 60 fps the same fps with RetroArch at 70% of a core against 81%.
 TAG="2127.1.1"
