@@ -109,6 +109,11 @@ bitness="$(getconf LONG_BIT)"
 # game sat at one or two ALSA periods a frame (43 or 21.5 fps) for seconds. The wait is measured around the audio
 # callback and left out. Super Mario 3D Land after a state load: 12 s at 21-43 fps before, 2-3 s after; the
 # Luigi's Mansion remake from the owner's state 56.3-56.7 against 49.1-53.4.
+# 067 (2026-12-20): GammaOS's dead work tracker (000) walked every operation of two frames on each CPU read of
+# cached memory while it learned: the first 300 frames after a start or a state load and again after every rest
+# of 3600. The Luigi's Mansion remake ran at 40 fps instead of 60 for 13 s after each state load and every 75 s
+# of play (35 % of the emulation thread in DeadWork::OnCpuRead). The written ranges are kept as two interval
+# sets now; the same 170 s have no such phase.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
