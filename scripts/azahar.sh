@@ -99,6 +99,11 @@ bitness="$(getconf LONG_BIT)"
 # instead of one more per state load.
 # RG52 Mini, malisx2, in the game from a state: Super Mario 3D Land with the frame limit off 122-125
 # against 116-118 core frames a second; at 60 fps the same fps with RetroArch at 70% of a core against 81%.
+# 2026-12-20: 060 is GammaOS's image pacing (azahar-nano 1.0.9), ported: under the asynchronous GPU a second
+# image for the top screen in one refresh is told done at the next refresh, not at once. Castlevania: Lords of
+# Shadow - Mirror of Fate drew two or three game frames in every refresh: 15.1 core frames a second from the
+# owner's state before, 59.5 after (malisx2, NCE). The other games on the test card make such an image seldom
+# or never and run as before.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
