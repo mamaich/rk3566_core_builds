@@ -104,6 +104,11 @@ bitness="$(getconf LONG_BIT)"
 # Shadow - Mirror of Fate drew two or three game frames in every refresh: 15.1 core frames a second from the
 # owner's state before, 59.5 after (malisx2, NCE). The other games on the test card make such an image seldom
 # or never and run as before.
+# 066 (2026-12-20): the realtime audio (016) follows the frame time, and under RetroArch that included the wait
+# of its audio write on a full buffer: longer frame, more sound, longer wait. After a state load or a stall the
+# game sat at one or two ALSA periods a frame (43 or 21.5 fps) for seconds. The wait is measured around the audio
+# callback and left out. Super Mario 3D Land after a state load: 12 s at 21-43 fps before, 2-3 s after; the
+# Luigi's Mansion remake from the owner's state 56.3-56.7 against 49.1-53.4.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
