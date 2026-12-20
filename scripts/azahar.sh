@@ -109,6 +109,13 @@ bitness="$(getconf LONG_BIT)"
 # game sat at one or two ALSA periods a frame (43 or 21.5 fps) for seconds. The wait is measured around the audio
 # callback and left out. Super Mario 3D Land after a state load: 12 s at 21-43 fps before, 2-3 s after; the
 # Luigi's Mansion remake from the owner's state 56.3-56.7 against 49.1-53.4.
+# 061 and 062 (2026-12-20) are GammaOS's (azahar-nano 1.0.9), ported: the idle rewind and the spin turns of
+# the run loop (061), and for the asynchronous GPU the list interrupts its submit-time scan does not find, learned
+# per list, with the idle guest waiting for a list that owes it an interrupt instead of letting the clock skip
+# ahead (062). The Luigi's Mansion remake from the owner's state: 59.7 against 55.7-56.7 at the 60 fps limit, 82.5
+# against 78.5 in fast forward; the gain is 062's. Where the GPU is the limit the emulated time now slows down
+# instead of the game dropping to a third refresh a frame (Luigi's Mansion 2's title screen: 12.4 emulated
+# refreshes a second against 17.9 at the same 6 game frames): the frame skip is the answer there.
 # 067 (2026-12-20): GammaOS's dead work tracker (000) walked every operation of two frames on each CPU read of
 # cached memory while it learned: the first 300 frames after a start or a state load and again after every rest
 # of 3600. The Luigi's Mansion remake ran at 40 fps instead of 60 for 13 s after each state load and every 75 s
