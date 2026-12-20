@@ -121,6 +121,14 @@ bitness="$(getconf LONG_BIT)"
 # of 3600. The Luigi's Mansion remake ran at 40 fps instead of 60 for 13 s after each state load and every 75 s
 # of play (35 % of the emulation thread in DeadWork::OnCpuRead). The written ranges are kept as two interval
 # sets now; the same 170 s have no such phase.
+# 068-071 (2026-12-20): GammaOS's automatic frame skip (azahar-nano 0eed216c), ported, with the core option Frame
+# Skip (Auto / Off): while a game runs far under full speed because the host GPU is behind, the GPU work of every
+# other frame is left out. Luigi's Mansion 2's title screen: 22.0 emulated refreshes a second against 12.5. A
+# frame is left out only with the host 8 ms or more behind and the emulation behind real time and under 90 %:
+# Castlevania in play loses no picture or a few (59.5 and 58.8 retro_run calls a second against 59.7 and 59.5
+# without). 069 keeps the right eye skip's frame windows right beside it. 070: the libretro log backend handed
+# each line to RetroArch's log callback as its format string. 071: with the GPU's thread a refresh presented, at
+# random, the buffer swapped in at it or the one before, in every game; the swap is applied before the present now.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
