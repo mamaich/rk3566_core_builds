@@ -32,7 +32,10 @@ bitness="$(getconf LONG_BIT)"
 # redirects; its Arqulators submodule has a URL relative to the clone's, so it is cloned from the new
 # one), the core arq_gba_libretro.so and its options arq_gba_* (the same 113 as armgba_*; the update to
 # 1.14 renames a user's, ota/hooks/1.14-arq-cores.sh).
-commit="57068b11427f6853af44c013e96106e15f68880c"
+# v2.5 (17e84e8, 2026-12-18), 8 commits after v2.4 (the upstream check of 2026-12-20, owner: take the light
+# ones): Link Mode's netplay session comes from the shared Arqulators code, the instruction tables are filled
+# when the machine is made and not on first use, LCD Ghosting and Interlaced Rows are drawn by the core.
+commit="17e84e839598033c006921d174bb0e72e33852bc"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
