@@ -156,8 +156,17 @@ NANO="8d68e5ecaab"
 # games, 150 s each; Super Mario 3D Land's run done again, as its first one crashed on exit before
 # the profile was written), the new runs weighted 8 so both carry about the same total count. Against
 # the 2127 profile on the same core: the same fps, the same CPU.
-PGO="pgo/azahar-nano-21271-20261217.profdata.gz"
-PGO_SHA256="8b9c702aedd83cc4561c4ba9d0af1a664f9af8c036096ef108fddf7725ca6718"
+# 2026-12-20 (1.14: the series 000-071, with NCE and the frame skip): that profile merged with one trained on
+# this series the same way, in play this time: Super Mario 3D Land, Castlevania, the Luigi's Mansion remake and
+# Sonic Generations 90 s each from the owner's save states with the frame skip off (the instrumented core is
+# slow, and every other frame left out is not what a game at full speed runs), Luigi's Mansion 2's title and
+# Sonic Lost World from their start with it on Auto; the new runs weighted 22 so both carry about the same total
+# count. Luigi's Mansion 2's first run left a profile llvm-profdata merged with "invalid profile created" (one
+# value-profile site with a repeated value): run again, clean. Against the 2127.1.1 profile on the same core: the
+# same fps at the 60 fps limit with RetroArch's threads 2-3 points of a core lower in the four games; in fast
+# forward Super Mario 3D Land 118.3 core frames a second against 118.0, the remake 86.2 against 83.0.
+PGO="pgo/azahar-nano-21271-20261220.profdata.gz"
+PGO_SHA256="72a9d3800bc0b52ddb3cdb188318b5379b084277d9b03b6a8b9abb7e320ec4c8"
 
 	# Libretro Azahar (Nintendo 3DS) build
 	if [[ "$var" == "azahar" ]] && [[ "$bitness" == "64" ]]; then
