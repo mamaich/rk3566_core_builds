@@ -129,6 +129,10 @@ bitness="$(getconf LONG_BIT)"
 # without). 069 keeps the right eye skip's frame windows right beside it. 070: the libretro log backend handed
 # each line to RetroArch's log callback as its format string. 071: with the GPU's thread a refresh presented, at
 # random, the buffer swapped in at it or the one before, in every game; the swap is applied before the present now.
+# 072 (2026-12-21, for 1.15): GammaOS's cover map (azahar-nano 1.0.9) with gammaosnext's read_cells: a CPU write,
+# or a read of up to 64 bytes, beside every cached surface on a page one of them shares no longer waits for all the
+# GPU worker's queued work. The Luigi's Mansion remake in fast forward 141 % -> 158 %, at the 60 fps limit
+# RetroArch 85 -> 77 % of a core; the other five games the same. The profile below was trained before it.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
