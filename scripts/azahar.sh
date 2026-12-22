@@ -133,6 +133,11 @@ bitness="$(getconf LONG_BIT)"
 # or a read of up to 64 bytes, beside every cached surface on a page one of them shares no longer waits for all the
 # GPU worker's queued work. The Luigi's Mansion remake in fast forward 141 % -> 158 %, at the 60 fps limit
 # RetroArch 85 -> 77 % of a core; the other five games the same. The profile below was trained before it.
+# 073 (2026-12-22, for 1.15): GammaOS's native handling of cached pages (azahar-nano 1.0.9): a native write to a page
+# the renderer's cache holds opens the page for direct writes instead of going to the recompiler every time; what was
+# written is found by comparing the page with a copy (GSP cache flushes, every refresh, state saves, write-backs).
+# The Luigi's Mansion remake in fast forward 149 % -> 154 %, at the 60 fps limit RetroArch 77 -> 63 % of a core;
+# Super Mario 3D Land in fast forward 199 % -> 203 %; the others the same. Trained before it too.
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
