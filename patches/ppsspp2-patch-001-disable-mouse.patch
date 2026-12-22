@@ -1,0 +1,13 @@
+Ported to PPSSPP v2.0 (SDL3): the window resize event no longer shows or hides the cursor, so only UpdateSDLCursor() gets the unconditional hide, now SDL_HideCursor().
+diff --git a/SDL/SDLMain.cpp b/SDL/SDLMain.cpp
+index dae1b6934..8968098b1 100644
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -2070,6 +2070,7 @@
+ 			SDL_HideCursor();
+ 		}
+ 	}
++	SDL_HideCursor();
+ #endif
+ }
+ 

@@ -1,0 +1,39 @@
+Ported to PPSSPP v2.0 (SDL3 has no SDL_WINDOW_FULLSCREEN_DESKTOP; SDL_WINDOW_FULLSCREEN alone is now the borderless kind): exclusive fullscreen is asked for with SDL_SetWindowFullscreenMode() at the mode closest to the desktop size, at startup and when fullscreen is switched on; made on top of 001.
+diff --git a/SDL/SDLMain.cpp b/SDL/SDLMain.cpp
+index 04c16ca7a0..cecc4b7f0f 100644
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -1433,10 +1433,22 @@
+ 	}
+ }
+ 
++// Exclusive fullscreen in a real display mode, like SDL2's SDL_WINDOW_FULLSCREEN, instead of
++// SDL3's default borderless fullscreen (what SDL2 called SDL_WINDOW_FULLSCREEN_DESKTOP).
++static void SetExclusiveFullscreenMode(SDL_Window *window) {
++	SDL_DisplayMode closest;
++	if (SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(window), g_DesktopWidth, g_DesktopHeight, 0.0f, false, &closest)) {
++		SDL_SetWindowFullscreenMode(window, &closest);
++	}
++}
++
+ void UpdateWindowState(SDL_Window *window) {
+ 	SDL_SetWindowTitle(window, g_windowState.title.c_str());
+ 	if (g_windowState.applyFullScreenNextFrame) {
+ 		g_windowState.applyFullScreenNextFrame = false;
++		if (g_Config.bFullScreen) {
++			SetExclusiveFullscreenMode(window);
++		}
+ 		SDL_SetWindowFullscreen(window, g_Config.bFullScreen);
+ 	}
+ 	if (g_windowState.clipboardDataAvailable) {
+@@ -2473,6 +2485,10 @@
+ 	}
+ #endif
+ 
++	if (g_Config.bFullScreen) {
++		SetExclusiveFullscreenMode(window);
++	}
++
+ 	// At this point, we have a window that we can show finally.
+ 	SDL_ShowWindow(window);
+ 	if (x != SDL_WINDOWPOS_UNDEFINED && y != SDL_WINDOWPOS_UNDEFINED) {

@@ -1,0 +1,350 @@
+Smart Auto Frameskip, from EasyPSP 0.0.5 (https://github.com/artmanul7/easypsp, by artmanul7,
+GPL-2.0-or-later): Core/HLE/EasypspSmartFrameskip.h and its hooks in sceDisplay.cpp, Config and the
+graphics settings, with neutral names (SmartFrameskip, ini key SmartFrameSkip in [Graphics], "Smart Auto
+Frameskip" under Frame Skipping). Off by default, as in upstream PPSSPP.
+
+It skips a frame only after two 250 ms windows below 90% speed, never two in a row, waits for eight
+frames with the same framebuffer layout, keeps off for 60 frames after a blocking readback. An explicit
+fixed or Auto frameskip, skip buffer effects or the software renderer turn it off, and while it is on
+"Render duplicate frames" is off (as in EasyPSP).
+
+The way out is ours (dArkOS, 2026-12-22): EasyPSP leaves only after four windows at 98% or more with at
+most one frame in ten skipped, which a game that keeps up only by skipping every other frame never shows.
+Now, while active, it stops skipping for a probe of two windows now and then and leaves if the game keeps
+95% speed without skips; after a failed probe the next comes twice as late (2 s, then up to 16 s).
+
+On the RG52 Mini, Ape Escape Racing's demo rendered at 8x (the GPU 97-98% busy), the same 1 200 emulated
+frames: 82.6-82.7% with duplicate frames off, 91.5-91.8% with this; it left 2 s after the heavy stretch.
+
+Ported onto PPSSPP 1.20.4 (the settings screen is UI/GameSettingsScreen.cpp there).
+
+diff --git a/Core/Config.cpp b/Core/Config.cpp
+index 230c2a3..23ae787 100644
+--- a/Core/Config.cpp
++++ b/Core/Config.cpp
+@@ -730,6 +730,7 @@ static const ConfigSetting graphicsSettings[] = {
+ 	ConfigSetting("HighQualityDepth", SETTING(g_Config, bHighQualityDepth), true, CfgFlag::PER_GAME | CfgFlag::REPORT),
+ 	ConfigSetting("FrameSkip", SETTING(g_Config, iFrameSkip), 0, CfgFlag::PER_GAME | CfgFlag::REPORT),
+ 	ConfigSetting("AutoFrameSkip", SETTING(g_Config, bAutoFrameSkip), IsVREnabled(), CfgFlag::PER_GAME | CfgFlag::REPORT),
++	ConfigSetting("SmartFrameSkip", SETTING(g_Config, bSmartFrameSkip), false, CfgFlag::PER_GAME),
+ 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME),
+ 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
+ 	ConfigSetting("FrameRate", SETTING(g_Config, iFpsLimit1), 0, CfgFlag::PER_GAME),
+@@ -1277,6 +1278,8 @@ void Config::UpdateAfterSettingAutoFrameSkip() {
+ 	if (bAutoFrameSkip && bSkipBufferEffects) {
+ 		bSkipBufferEffects = false;
+ 	}
++	if (bAutoFrameSkip)
++		bSmartFrameSkip = false;
+ }
+ 
+ void Config::ReadAllSettings(const IniFile &iniFile) {
+@@ -1588,6 +1591,9 @@ void Config::PostLoadCleanup() {
+ 	if (g_Config.bAutoFrameSkip && g_Config.bSkipBufferEffects) {
+ 		g_Config.bSkipBufferEffects = false;
+ 	}
++	// An explicit fixed or Auto frameskip wins over Smart, also in a per-game INI.
++	if (bAutoFrameSkip || iFrameSkip != 0 || bSkipBufferEffects)
++		bSmartFrameSkip = false;
+ 
+ 	// Automatically switch away from deprecated setting value.
+ 	if (iTexScalingLevel <= 0) {
+diff --git a/Core/Config.h b/Core/Config.h
+index 87f9f4d..8661b99 100644
+--- a/Core/Config.h
++++ b/Core/Config.h
+@@ -309,6 +309,12 @@ struct Config : public ConfigBlock {
+ 
+ 	int iFrameSkip;
+ 	bool bAutoFrameSkip;
++	// Smart Auto Frameskip (from EasyPSP): skips at most one frame in two, only after sustained slowdown.
++	bool bSmartFrameSkip = false;
++	bool UseSmartFrameskip() const {
++		return bSmartFrameSkip && !bAutoFrameSkip && iFrameSkip == 0 &&
++			!bSkipBufferEffects && !bSoftwareRendering;
++	}
+ 
+ 	int iWindowX;
+ 	int iWindowY;
+diff --git a/Core/HLE/SmartFrameskip.h b/Core/HLE/SmartFrameskip.h
+new file mode 100644
+index 0000000..dc18807
+--- /dev/null
++++ b/Core/HLE/SmartFrameskip.h
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Smart Auto Frameskip, from EasyPSP 0.0.5 by artmanul7 (https://github.com/artmanul7/easypsp,
++// Core/HLE/EasypspSmartFrameskip.h), renamed. The way out is dArkOS's: EasyPSP's recovery wants full speed
++// with at most one frame in ten skipped, which a game that keeps up only by skipping every other frame never
++// shows. Here, while active, it stops skipping for a probe of two windows (0.5 s) now and then, and leaves if
++// the game keeps 95% speed without skips; after a failed probe the next one comes twice as late (2 s, then up
++// to 16 s).
++#pragma once
++#include <cstdint>
++
++// All state belongs to the emulation thread. Host timing must not enter save states.
++struct SmartFrameskip {
++	static constexpr int kFirstProbeWait = 8;   // windows of 0.25 s
++	static constexpr int kMaxProbeWait = 64;
++	static constexpr int kProbeWindows = 2;
++
++	double previous = 0.0;
++	double hostSeconds = 0.0;
++	double emulatedSeconds = 0.0;
++	double probeHost = 0.0;
++	double probeEmulated = 0.0;
++	uint64_t layout = 0;
++	int stable = 0;
++	int cooldown = 0;
++	int slow = 0;
++	int recovered = 0;
++	int frames = 0;
++	int skipped = 0;
++	int probeWait = 0;
++	int probeBackoff = kFirstProbeWait;
++	int probing = 0;
++	bool active = false;
++
++	void ResetWindow() {
++		hostSeconds = emulatedSeconds = 0.0;
++		frames = skipped = 0;
++	}
++
++	void Leave() {
++		active = false;
++		recovered = slow = 0;
++		probing = 0;
++		probeBackoff = kFirstProbeWait;
++	}
++
++	bool ShouldSkip(double now, double step, bool lastSkipped, bool paused,
++		bool blockingReadback, uint64_t key, bool late) {
++		const double elapsed = now - previous;
++		if (paused || elapsed <= 0.0 || step <= 0.0 || step > 0.1) {
++			*this = {};
++			previous = now;
++			return false;
++		}
++		previous = now;
++		// Copying the current render target to a texture can be a same-frame
++		// effect. Keep the veto on blocking readbacks to emulated memory.
++		if (blockingReadback) {
++			cooldown = 60;
++			stable = 0;
++		} else if (cooldown > 0) {
++			--cooldown;
++		}
++		if (key != layout) {
++			stable = 0;
++			layout = key;
++		}
++		if (!lastSkipped && !blockingReadback && stable < 8)
++			++stable;
++		if (elapsed > 0.120) {
++			// A single long stall is not sustained overload.
++			ResetWindow();
++			slow = recovered = 0;
++			return false;
++		}
++
++		hostSeconds += elapsed;
++		emulatedSeconds += step;
++		++frames;
++		if (lastSkipped)
++			++skipped;
++		if (hostSeconds >= 0.25) {
++			const double speed = emulatedSeconds / hostSeconds;
++			if (!active) {
++				slow = speed < 0.90 ? slow + 1 : 0;
++				if (slow >= 2) {
++					active = true;
++					recovered = slow = 0;
++					probing = 0;
++					probeWait = probeBackoff;
++				}
++			} else if (probing > 0) {
++				// A probe window: nothing was skipped in it (bar the frame that ended the skip before it).
++				probeHost += hostSeconds;
++				probeEmulated += emulatedSeconds;
++				if (--probing == 0) {
++					if (probeEmulated >= 0.95 * probeHost) {
++						Leave();
++					} else {
++						probeBackoff = probeBackoff * 2 > kMaxProbeWait ? kMaxProbeWait : probeBackoff * 2;
++						probeWait = probeBackoff;
++					}
++				}
++			} else {
++				// Full speed sustained only by frequent skips is not recovery.
++				recovered = speed >= 0.98 && skipped * 10 <= frames ? recovered + 1 : 0;
++				if (recovered >= 4) {
++					Leave();
++				} else if (--probeWait <= 0) {
++					probing = kProbeWindows;
++					probeHost = probeEmulated = 0.0;
++				}
++			}
++			ResetWindow();
++		}
++		return active && probing == 0 && late && !lastSkipped && stable >= 8 && cooldown == 0;
++	}
++};
+diff --git a/Core/HLE/sceDisplay.cpp b/Core/HLE/sceDisplay.cpp
+index 9cc9bc7..bab2303 100644
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -59,6 +59,7 @@
+ #include "GPU/GPUState.h"
+ #include "GPU/GPUCommon.h"
+ #include "GPU/Common/FramebufferManagerCommon.h"
++#include "Core/HLE/SmartFrameskip.h"
+ #include "GPU/Common/PostShader.h"
+ #include "GPU/Debugger/Record.h"
+ 
+@@ -99,6 +100,7 @@ static double lastLagSync = 0.0;
+ static bool lagSyncScheduled = false;
+ 
+ static int numSkippedFrames;
++static SmartFrameskip smartSkip;
+ static bool hasSetMode;
+ static int resumeMode;
+ static int holdMode;
+@@ -158,7 +160,7 @@ void __DisplayFlip(int cyclesLate);
+ static void __DisplaySetFramerate(void);
+ 
+ static bool UseAutoFrameSkip() {
+-	return g_Config.bAutoFrameSkip && !g_Config.bSkipBufferEffects;
++	return (g_Config.bAutoFrameSkip && !g_Config.bSkipBufferEffects) || g_Config.UseSmartFrameskip();
+ }
+ 
+ static bool UseLagSync() {
+@@ -188,6 +190,7 @@ void __DisplayInit() {
+ 	width = 480;
+ 	height = 272;
+ 	numSkippedFrames = 0;
++	smartSkip = {};
+ 	numVBlanksSinceFlip = 0;
+ 	flippedThisFrame = false;
+ 	framebufIsLatched = false;
+@@ -248,6 +251,8 @@ void __DisplayDoState(PointerWrap &p) {
+ 	Do(p, leaveVblankEvent);
+ 	CoreTiming::RestoreRegisterEvent(leaveVblankEvent, "LeaveVBlank", &hleLeaveVblank);
+ 	Do(p, afterFlipEvent);
++	if (p.mode == p.MODE_READ)
++		smartSkip = {};
+ 	CoreTiming::RestoreRegisterEvent(afterFlipEvent, "AfterFlip", &hleAfterFlip);
+ 
+ 	if (s >= 5) {
+@@ -402,7 +407,7 @@ static void DoFrameDropLogging(float scaledTimestep) {
+ 
+ // All the throttling and frameskipping logic is here.
+ // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
+-static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, bool endOfFrame) {
++static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, bool endOfFrame, bool blockingReadback) {
+ 	PROFILE_THIS_SCOPE("timing");
+ 	*skipFrame = false;
+ 
+@@ -410,6 +415,9 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+ 
+ 	// Check if the frameskipping code should be enabled. If neither throttling or frameskipping is on,
+ 	// we have nothing to do here.
++	const bool smart = g_Config.UseSmartFrameskip();
++	if ((!smart || !throttle || PSP_CoreParameter().fpsLimit != FPSLimit::NORMAL) && smartSkip.previous != 0.0)
++		smartSkip = {};
+ 	bool doFrameSkip = g_Config.iFrameSkip != 0;
+ 	if (!throttle && !doFrameSkip)
+ 		return;
+@@ -430,7 +438,14 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+ 	}
+ 
+ 	// Auto-frameskip automatically if speed limit is set differently than the default.
+-	if (autoFrameSkip) {
++	if (smart) {
++		if (throttle && PSP_CoreParameter().fpsLimit == FPSLimit::NORMAL) {
++			const uint64_t layout = (uint64_t(framebuf.stride) << 32) | (uint64_t(framebuf.fmt) << 24) |
++				(uint64_t(width & 4095) << 12) | uint64_t(height & 4095);
++			*skipFrame = smartSkip.ShouldSkip(curFrameTime, scaledTimestep, numSkippedFrames > 0,
++				wasPaused, blockingReadback, layout, curFrameTime > nextFrameTime);
++		}
++	} else if (autoFrameSkip) {
+ 		// autoframeskip
+ 		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
+ 		if (curFrameTime > nextFrameTime && doFrameSkip) {
+@@ -600,7 +615,7 @@ void __DisplayFlip(int cyclesLate) {
+ 	// Also let's always flip for animated shaders.
+ 	bool postEffectRequiresFlip = false;
+ 
+-	bool duplicateFrames = g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0;
++	bool duplicateFrames = g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0 && !g_Config.UseSmartFrameskip();
+ 
+ 	if (!g_Config.bSkipBufferEffects) {
+ 		postEffectRequiresFlip = duplicateFrames || g_Config.bShaderChainRequires60FPS;
+@@ -654,6 +669,7 @@ void __DisplayFlip(int cyclesLate) {
+ 
+ 	// Setting CORE_NEXTFRAME (which Core_NextFrame does) causes a swap.
+ 	const bool fbReallyDirty = gpu->FramebufferReallyDirty();
++	const bool blockingReadback = gpuStats.numBlockingReadbacks > 0;
+ 
+ 	bool nextFrame = false;
+ 
+@@ -682,10 +698,10 @@ void __DisplayFlip(int cyclesLate) {
+ 		scaledTimestep *= (float)framerate / fpsLimit;
+ 	}
+ 	bool skipFrame;
+-	DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame);
++	DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame, blockingReadback);
+ 
+ 	int maxFrameskip = 8;
+-	const int frameSkipNum = g_Config.iFrameSkip;
++	const int frameSkipNum = g_Config.UseSmartFrameskip() ? 1 : g_Config.iFrameSkip;
+ 	if (throttle) {
+ 		// 4 here means 1 drawn, 4 skipped - so 12 fps minimum.
+ 		maxFrameskip = frameSkipNum;
+diff --git a/UI/GameSettingsScreen.cpp b/UI/GameSettingsScreen.cpp
+index cf9eaff..f11af20 100644
+--- a/UI/GameSettingsScreen.cpp
++++ b/UI/GameSettingsScreen.cpp
+@@ -455,7 +455,7 @@ void GameSettingsScreen::CreateGraphicsSettings(UI::ViewGroup *graphicsSettings)
+ 	static const char *frameSkip[] = {"Off", "1", "2", "3", "4", "5", "6", "7", "8"};
+ 	PopupMultiChoice *frameSkipping = graphicsSettings->Add(new PopupMultiChoice(&g_Config.iFrameSkip, gr->T("Frame Skipping"), frameSkip, 0, ARRAY_SIZE(frameSkip), I18NCat::GRAPHICS, screenManager()));
+ 	frameSkipping->SetEnabledFunc([] {
+-		return !g_Config.bAutoFrameSkip;
++		return !g_Config.bAutoFrameSkip && !g_Config.UseSmartFrameskip();
+ 	});
+ 
+ 	CheckBox *frameSkipAuto = graphicsSettings->Add(new CheckBox(&g_Config.bAutoFrameSkip, gr->T("Auto FrameSkip")));
+@@ -463,6 +463,17 @@ void GameSettingsScreen::CreateGraphicsSettings(UI::ViewGroup *graphicsSettings)
+ 		g_Config.UpdateAfterSettingAutoFrameSkip();
+ 	});
+ 
++	// Smart Auto Frameskip (from EasyPSP): neither enabling nor disabling it leaves a fixed skip behind.
++	CheckBox *frameSkipSmart = graphicsSettings->Add(new CheckBox(&g_Config.bSmartFrameSkip, gr->T("Smart Auto Frameskip")));
++	graphicsSettings->Add(new SettingHint(gr->T("SmartFrameSkipHint", "Skips at most one frame at a time when speed stays below 90%. Turn off if graphics flicker."), frameSkipSmart));
++	frameSkipSmart->OnClick.Add([](UI::EventParams &e) {
++		g_Config.iFrameSkip = 0;
++		g_Config.bAutoFrameSkip = false;
++	});
++	frameSkipSmart->SetEnabledFunc([] {
++		return !g_Config.bSkipBufferEffects && !g_Config.bSoftwareRendering;
++	});
++
+ 	PopupSliderChoice *altSpeed1 = graphicsSettings->Add(new PopupSliderChoice(&iAlternateSpeedPercent1_, 0, 1000, UI::NO_DEFAULT_INT, gr->T("Alternative Speed", "Alternative speed"), 5, screenManager(), gr->T("%, 0:unlimited")));
+ 	altSpeed1->SetFormat("%i%%");
+ 	altSpeed1->SetZeroLabel(gr->T("Unlimited"));
+@@ -485,6 +496,7 @@ void GameSettingsScreen::CreateGraphicsSettings(UI::ViewGroup *graphicsSettings)
+ 	skipBufferEffects->OnClick.Add([=](EventParams &e) {
+ 		if (g_Config.bSkipBufferEffects) {
+ 			g_Config.bAutoFrameSkip = false;
++			g_Config.bSmartFrameSkip = false;
+ 		}
+ 
+ 		System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
+@@ -528,7 +540,7 @@ void GameSettingsScreen::CreateGraphicsSettings(UI::ViewGroup *graphicsSettings)
+ 	graphicsSettings->Add(new ItemHeader(gr->T("Performance")));
+ 	CheckBox *frameDuplication = graphicsSettings->Add(new CheckBox(&g_Config.bRenderDuplicateFrames, gr->T("Render duplicate frames to 60hz")));
+ 	frameDuplication->SetEnabledFunc([] {
+-		return !g_Config.bSkipBufferEffects && g_Config.iFrameSkip == 0;
++		return !g_Config.bSkipBufferEffects && g_Config.iFrameSkip == 0 && !g_Config.UseSmartFrameskip();
+ 	});
+ 	graphicsSettings->Add(new SettingHint(gr->T("RenderDuplicateFrames Tip", "Can make framerate smoother in games that run at lower framerates"), frameDuplication));
+ 
