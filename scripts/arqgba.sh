@@ -37,7 +37,11 @@ bitness="$(getconf LONG_BIT)"
 # when the machine is made and not on first use, LCD Ghosting and Interlaced Rows are drawn by the core.
 # main 6773f76 (2026-12-22), 3 commits after v2.5: recompiler fixes for rewritten code (a rewritten word has
 # every flag to read; Arqulators b7652e0), a JOY_RECV write leaves the register as it is.
-commit="6773f76503bcec41dfba7c8303afaea6e86d8f29"
+# main a4156f5 (2026-12-23), 5 commits after 6773f76 (the upstream check of 2026-12-23, owner: take the
+# light ones): Arqulators 2579eab (the Game Boy: register writes in the middle of a line, the OAM bug, a
+# line's first tile takes a write made before it is fetched), the clock the same in every time zone and a
+# Fixed Start clock source, a games-list name compare that read past its end.
+commit="a4156f52c9b17c535d3073ca72ae2cc4f68fdc6f"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

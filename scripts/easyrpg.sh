@@ -11,7 +11,9 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-tag="0.8.1.1"
+# 0.8.2 (2026-12-23; the upstream check of 2026-12-23, owner: take the light ones). liblcf below is built
+# from its master, which is its 0.8.2 tag (2df84eb) on that day.
+tag="0.8.2"
 
 	# Libretro easyrpg build
 	if [[ "$var" == "easyrpg" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

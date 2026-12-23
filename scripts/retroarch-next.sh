@@ -12,7 +12,10 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-commit="bca42ddb51aa9cdf97e61b2fa29a63f64165fd62"
+# master of 2026-12-23 (09cedfc), 182 commits after bca42dd (the upstream check of 2026-12-23): mostly the
+# menu (procedural icons, dual image view, thumbnails), the overlay canvas, widgets and tasks; every patch
+# applies as it is.
+commit="09cedfc0efc9eee3b0f201edc6a8c09e84e193bf"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

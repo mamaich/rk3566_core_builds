@@ -41,7 +41,12 @@ bitness="$(getconf LONG_BIT)"
 # (below, not trained again): on an RG52 Mini (2026-12-23), after a warm-up, 3 rounds against 1.15's
 # a33da04: Metroid Prime 26.77 fps against 26.77, the ND Demo 49.93 against 50.03, the same CPU; sound
 # playing, a clean exit on SIGTERM, no GPU faults.
-TAG="413bd3dad0c594edfba8c06d38d3836d4536f0ff"
+# master of 2026-12-23 (9548f1e, 26 commits after 413bd3d; the upstream check of 2026-12-23, owner: take as
+# before): the ARM64 JIT flushes the instruction cache of its far code after the common routines are
+# made, a PAL game without PAL60 boots without progressive scan, game settings for a dozen games (No
+# More Heroes 2, GoldenEye 007, Finest Hour...); none of the files our patches touch. Built with the same
+# profile; not measured on its own: the image's smoke run has the ND Demo (1.15's second test build: 47.9).
+TAG="9548f1e2872eeb9f9fdcc9dbcf3ba856d4f7b15a"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)
