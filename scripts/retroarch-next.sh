@@ -7,10 +7,12 @@
 # the release's ported to master; they are applied in their numbered order.
 # master of 2026-11-21 (4c5d1de): GBA, SNES, Mega Drive, FBNeo, PS1 and GBC at 60 fps against
 # 62eeee4, the same CPU and pictures; the patches apply with offsets (2026-11-21).
+# master of 2026-12-22 (bca42dd): 08, 09 and 12 carried to its menu, widgets and command code by hand,
+# the rest apply with offsets.
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-commit="25a1ee8dab2fd66616eed2ca1ebfc696226fc149"
+commit="bca42ddb51aa9cdf97e61b2fa29a63f64165fd62"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

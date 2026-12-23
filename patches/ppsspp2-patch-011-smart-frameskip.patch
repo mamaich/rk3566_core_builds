@@ -16,13 +16,13 @@ Now, while active, it stops skipping for a probe of two windows now and then and
 On the RG52 Mini, Ape Escape Racing's demo rendered at 8x (the GPU 97-98% busy), the same 1 200 emulated
 frames: 82.6-82.7% with duplicate frames off, 91.5-91.8% with this; it left 2 s after the heavy stretch.
 
-Ported onto PPSSPP 2.0.1.
+Ported onto PPSSPP 2.0.2.
 
 diff --git a/Core/Config.cpp b/Core/Config.cpp
-index 5785141..98d2bf4 100644
+index 6981fc9..e3117d9 100644
 --- a/Core/Config.cpp
 +++ b/Core/Config.cpp
-@@ -299,12 +299,21 @@ static void OnFullscreenChanged() {
+@@ -312,12 +312,21 @@ static void OnFullscreenChanged() {
  	System_ApplyFullscreenState();
  }
  
@@ -44,7 +44,7 @@ index 5785141..98d2bf4 100644
  		g_Config.bAutoFrameSkip = false;
  	}
  	System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
-@@ -992,6 +1001,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
+@@ -1007,6 +1016,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
  		.Label(I18NCat::GRAPHICS, "Frame Skipping").Choices(frameSkipNames),
  	ConfigSetting("AutoFrameSkip", SETTING(g_Config, bAutoFrameSkip), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
  		.Label(I18NCat::GRAPHICS, "Auto FrameSkip").OnChanged(&OnAutoFrameSkipChanged),
@@ -52,8 +52,8 @@ index 5785141..98d2bf4 100644
 +		.Label(I18NCat::GRAPHICS, "Smart Auto Frameskip").OnChanged(&OnSmartFrameskipChanged),
  	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
  		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
- 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
-@@ -2226,6 +2237,9 @@ void Config::PostLoadCleanup() {
+ 	// Of the default, 6.5 cm at the game's world scale (compatvr.ini).
+@@ -2249,6 +2260,9 @@ void Config::PostLoadCleanup() {
  	if (sMACAddress.length() != 17)
  		sMACAddress = CreateRandMAC();
  
@@ -64,10 +64,10 @@ index 5785141..98d2bf4 100644
  		bSkipBufferEffects = false;
  	}
 diff --git a/Core/Config.h b/Core/Config.h
-index 2631c10..aa08d20 100644
+index 683bbd3..4180b89 100644
 --- a/Core/Config.h
 +++ b/Core/Config.h
-@@ -359,6 +359,12 @@ struct Config : public ConfigBlock {
+@@ -360,6 +360,12 @@ struct Config : public ConfigBlock {
  
  	int iFrameSkip;
  	bool bAutoFrameSkip;
@@ -204,10 +204,10 @@ index 0000000..dc18807
 +	}
 +};
 diff --git a/Core/HLE/sceDisplay.cpp b/Core/HLE/sceDisplay.cpp
-index 2d79b5c..2fdeb54 100644
+index 03b224b..3f556b9 100644
 --- a/Core/HLE/sceDisplay.cpp
 +++ b/Core/HLE/sceDisplay.cpp
-@@ -62,6 +62,7 @@
+@@ -63,6 +63,7 @@
  #include "GPU/GPUState.h"
  #include "GPU/GPUCommon.h"
  #include "GPU/Common/FramebufferManagerCommon.h"
@@ -215,7 +215,7 @@ index 2d79b5c..2fdeb54 100644
  #include "GPU/Common/PostShader.h"
  #include "GPU/Debugger/Record.h"
  
-@@ -150,6 +151,7 @@ static double lagSyncBehindSecondStart = 0.0;
+@@ -151,6 +152,7 @@ static double lagSyncBehindSecondStart = 0.0;
  static std::atomic<int> lagSyncBehindPeakUs{};
  
  static int numSkippedFrames;
@@ -223,7 +223,7 @@ index 2d79b5c..2fdeb54 100644
  static bool hasSetMode;
  static int resumeMode;
  static int holdMode;
-@@ -243,7 +245,7 @@ void __DisplayFlip(int cyclesLate);
+@@ -244,7 +246,7 @@ void __DisplayFlip(int cyclesLate);
  static void __DisplaySetFramerate(void);
  
  static bool UseAutoFrameSkip() {
@@ -232,7 +232,7 @@ index 2d79b5c..2fdeb54 100644
  }
  
  static bool UseLagSync() {
-@@ -318,6 +320,7 @@ void __DisplayInit() {
+@@ -319,6 +321,7 @@ void __DisplayInit() {
  	width = 480;
  	height = 272;
  	numSkippedFrames = 0;
@@ -240,7 +240,7 @@ index 2d79b5c..2fdeb54 100644
  	numVBlanksSinceFlip = 0;
  	flippedThisFrame = false;
  	framebufIsLatched = false;
-@@ -378,6 +381,8 @@ static void SanitizeLoadedFramebuf(FrameBufferState &fb) {
+@@ -379,6 +382,8 @@ static void SanitizeLoadedFramebuf(FrameBufferState &fb) {
  }
  
  void __DisplayDoState(PointerWrap &p) {
@@ -249,7 +249,7 @@ index 2d79b5c..2fdeb54 100644
  	auto s = p.Section("sceDisplay", 1, 8);
  	if (!s)
  		return;
-@@ -609,7 +614,7 @@ static void DoFrameDropLogging(float scaledTimestep) {
+@@ -610,7 +615,7 @@ static void DoFrameDropLogging(float scaledTimestep) {
  
  // All the throttling and frameskipping logic is here.
  // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
@@ -258,7 +258,7 @@ index 2d79b5c..2fdeb54 100644
  	PROFILE_THIS_SCOPE("timing");
  	*skipFrame = false;
  
-@@ -617,6 +622,9 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+@@ -618,6 +623,9 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
  
  	// Check if the frameskipping code should be enabled. If neither throttling or frameskipping is on,
  	// we have nothing to do here.
@@ -268,7 +268,7 @@ index 2d79b5c..2fdeb54 100644
  	bool doFrameSkip = g_Config.iFrameSkip != 0;
  	if (!throttle && !doFrameSkip)
  		return;
-@@ -637,7 +645,14 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+@@ -638,7 +646,14 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
  	}
  
  	// Auto-frameskip automatically if speed limit is set differently than the default.
@@ -284,7 +284,7 @@ index 2d79b5c..2fdeb54 100644
  		// autoframeskip
  		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
  		if (curFrameTime > nextFrameTime && doFrameSkip) {
-@@ -884,7 +899,7 @@ void __DisplayFlip(int cyclesLate) {
+@@ -885,7 +900,7 @@ void __DisplayFlip(int cyclesLate) {
  	// Also let's always flip for animated shaders.
  	bool postEffectRequiresFlip = false;
  
@@ -293,7 +293,7 @@ index 2d79b5c..2fdeb54 100644
  
  	if (!g_Config.bSkipBufferEffects) {
  		postEffectRequiresFlip = duplicateFrames || g_Config.bShaderChainRequires60FPS;
-@@ -958,6 +973,7 @@ void __DisplayFlip(int cyclesLate) {
+@@ -959,6 +974,7 @@ void __DisplayFlip(int cyclesLate) {
  
  	// Setting CORE_NEXTFRAME (which Core_NextFrame does) causes a swap.
  	const bool fbReallyDirty = gpu->FramebufferReallyDirty();
@@ -301,7 +301,7 @@ index 2d79b5c..2fdeb54 100644
  
  	bool nextFrame = false;
  
-@@ -986,10 +1002,10 @@ void __DisplayFlip(int cyclesLate) {
+@@ -987,10 +1003,10 @@ void __DisplayFlip(int cyclesLate) {
  		scaledTimestep *= (float)framerate / fpsLimit;
  	}
  	bool skipFrame;
@@ -315,10 +315,10 @@ index 2d79b5c..2fdeb54 100644
  		// 4 here means 1 drawn, 4 skipped - so 12 fps minimum.
  		maxFrameskip = frameSkipNum;
 diff --git a/UI/Settings/GraphicsPage.cpp b/UI/Settings/GraphicsPage.cpp
-index 83de1c6..e54deeb 100644
+index 5faa7e5..e423607 100644
 --- a/UI/Settings/GraphicsPage.cpp
 +++ b/UI/Settings/GraphicsPage.cpp
-@@ -103,13 +103,16 @@ static void BuildSpeedHacksPage(SettingsPage *page) {
+@@ -114,13 +114,16 @@ static void BuildSpeedHacksPage(SettingsPage *page) {
  	page->Header();
  
  	page->Setting(&g_Config.iFrameSkip).EnabledFunc([] {
@@ -336,7 +336,7 @@ index 83de1c6..e54deeb 100644
  
  	page->Header();
  
-@@ -307,7 +310,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
+@@ -370,7 +373,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
  		}
  	}
  	page->Setting(&g_Config.bRenderDuplicateFrames).EnabledFunc([] {

@@ -35,7 +35,13 @@ bitness="$(getconf LONG_BIT)"
 # 25.93 for b2c2c21, the Soulcalibur II demo with SyncGPU 27.97 against 27.70, the same CPU (40-41%);
 # Metroid Prime 27.3 against 27.2, the ND Demo 50.2 / 50.1 against 50.1 / 50.0; sound playing, a clean
 # exit on SIGTERM, no GPU faults.
-TAG="a33da0457293a4eafff6f7f2aabd86c739f4b58c"
+# master of 2026-12-22 (413bd3d, 22 commits after a33da04, for 1.15): bounds checks (BBA's receive ring, DDS
+# textures, the traversal server), a bad StereoMode setting falls back to off, Shadow the Hedgehog's bloom
+# definitions, the sensor bar at the bottom by default; our patches apply. Built with a33da04's profile
+# (below, not trained again): on an RG52 Mini (2026-12-23), after a warm-up, 3 rounds against 1.15's
+# a33da04: Metroid Prime 26.77 fps against 26.77, the ND Demo 49.93 against 50.03, the same CPU; sound
+# playing, a clean exit on SIGTERM, no GPU faults.
+TAG="413bd3dad0c594edfba8c06d38d3836d4536f0ff"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)

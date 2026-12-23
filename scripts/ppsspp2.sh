@@ -17,7 +17,9 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-TAG="v2.0.1"
+# v2.0.2 (2026-12-22, for 1.15): 203 commits of fixes after v2.0.1 (crashes, Vulkan swapchain recreation);
+# the patches apply (006, 008 and 010 with offsets; 011 regenerated on v2.0.2, no fuzz).
+TAG="v2.0.2"
 SDL_TTF_TAG="release-3.2.2"
 
 	# PPSSPP 2 Standalone build

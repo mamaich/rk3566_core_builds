@@ -35,7 +35,9 @@ bitness="$(getconf LONG_BIT)"
 # v2.5 (17e84e8, 2026-12-18), 8 commits after v2.4 (the upstream check of 2026-12-20, owner: take the light
 # ones): Link Mode's netplay session comes from the shared Arqulators code, the instruction tables are filled
 # when the machine is made and not on first use, LCD Ghosting and Interlaced Rows are drawn by the core.
-commit="17e84e839598033c006921d174bb0e72e33852bc"
+# main 6773f76 (2026-12-22), 3 commits after v2.5: recompiler fixes for rewritten code (a rewritten word has
+# every flag to read; Arqulators b7652e0), a JOY_RECV write leaves the register as it is.
+commit="6773f76503bcec41dfba7c8303afaea6e86d8f29"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

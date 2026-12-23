@@ -7,25 +7,23 @@ already has there), without Lakka's update check; Reset to Default Config
 left out of the configuration list.
 
 diff --git a/menu/menu_displaylist.c b/menu/menu_displaylist.c
-index c5febc3..c135734 100644
+index 0bdb74e..99b48ad 100644
 --- a/menu/menu_displaylist.c
 +++ b/menu/menu_displaylist.c
-@@ -13575,12 +13575,14 @@ unsigned menu_displaylist_build_list(
-                      MENU_ENUM_LABEL_SAVE_AS_CONFIG,
-                      MENU_SETTING_ACTION, 0, 0, NULL))
-                count++;
+@@ -16332,10 +16332,12 @@ unsigned menu_displaylist_build_list(
+                   MENU_ENUM_LABEL_VALUE_SAVE_AS_CONFIG,
+                   MENU_ENUM_LABEL_SAVE_AS_CONFIG_STR,
+                   MENU_ENUM_LABEL_SAVE_AS_CONFIG);
 +#if !defined(HAVE_ODROIDGO2)
-             if (menu_entries_append(list,
-                      msg_hash_to_str(MENU_ENUM_LABEL_VALUE_RESET_TO_DEFAULT_CONFIG),
-                      MENU_ENUM_LABEL_RESET_TO_DEFAULT_CONFIG_STR,
-                      MENU_ENUM_LABEL_RESET_TO_DEFAULT_CONFIG,
-                      MENU_SETTING_ACTION, 0, 0, NULL))
-                count++;
+             count += menu_entries_append_action(list,
+                   MENU_ENUM_LABEL_VALUE_RESET_TO_DEFAULT_CONFIG,
+                   MENU_ENUM_LABEL_RESET_TO_DEFAULT_CONFIG_STR,
+                   MENU_ENUM_LABEL_RESET_TO_DEFAULT_CONFIG);
 +#endif
              if (!settings->bools.global_core_options && (sys_info->info.library_name && *sys_info->info.library_name)
-                 && menu_entries_append(list,
-                   msg_hash_to_str(MENU_ENUM_LABEL_VALUE_CORE_OPTIONS_RESET),
-@@ -18025,11 +18027,13 @@ static bool menu_displaylist_ctl_internal(
+                 && menu_displaylist_append_message(list,
+                       MENU_ENUM_LABEL_VALUE_CORE_OPTIONS_RESET,
+@@ -20847,11 +20849,13 @@ static bool menu_displaylist_ctl_internal(
                       count++;
  #endif
  
@@ -41,7 +39,7 @@ index c5febc3..c135734 100644
                             MENU_ENUM_LABEL_REBOOT,
                             PARSE_ACTION, false) == 0)
 diff --git a/settings/settings_def_menu_main_lists_3.h b/settings/settings_def_menu_main_lists_3.h
-index 27a290e..5217e03 100644
+index 68b4bc1..3604201 100644
 --- a/settings/settings_def_menu_main_lists_3.h
 +++ b/settings/settings_def_menu_main_lists_3.h
 @@ -12,14 +12,14 @@ S_ACTION(SWITCH_CPU_PROFILE,
