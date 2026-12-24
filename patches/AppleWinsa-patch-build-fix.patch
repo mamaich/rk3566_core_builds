@@ -8,7 +8,7 @@ index edca8e81..ef124149 100644
  
 -#if SDL_VERSION_ATLEAST(3, 0, 0)
 +/*#if SDL_VERSION_ATLEAST(3, 0, 0)
-         // not relevant in SDL3
+         // the default device name is not available in SDL3
  #elif SDL_VERSION_ATLEAST(2, 24, 0)
          char *defaultDevice = nullptr;
 @@ -56,7 +56,7 @@ namespace sa2
