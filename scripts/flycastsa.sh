@@ -18,6 +18,10 @@ bitness="$(getconf LONG_BIT)"
 # registers, a 4 GiB window over guest RAM, FIPR/FTRV in the JIT, cached MMU pages); the same fps,
 # the four cores 22% instead of 30% in Hyper Final Fight 3 and 29% instead of 33% in Crazy Taxi;
 # a game's first picture comes about 4 s later.
+# patch 011 (2026-12-26, for 1.15): upstream's 7db29cc2f (dev, 2026-09-03), framebuffer writes by the
+# CPU watched at the last two framebuffer addresses, a write counted only when it changes the pixel;
+# Resident Evil 2's (WinCE) "press A to apply the display mode" screen was black on v2.7, so the
+# game went black for good when that screen timed out. v2.7's save-state format is kept.
 TAG="v2.7"
 
 	# flycastsa build

@@ -1,0 +1,278 @@
+From 7db29cc2fdaae517ae8259b2ab9daa6b50d5ec10 Mon Sep 17 00:00:00 2001
+From: Flyinghead <raphael.jean@gmail.com>
+Date: Thu, 3 Sep 2026 15:23:17 +0200
+Subject: [PATCH] pvr: improved framebuffer writes detection
+
+Upstream flycast commit 7db29cc2f (dev, 2026-09-03), ported to v2.7 for dArkOS (2026-12-26):
+
+  Fixes Sega Rally (JP) network menus.
+  Fixes Ikaruga and Armada loading screens. Issue #1189.
+  Fixes VF3tb history mode videos in NTSC and VGA mode.
+  Don't check for framebuffer writes when writing the framebuffer to vram (Full FBE)
+
+The CPU-drawn framebuffer is now watched at the last two FB_R_SOF1 addresses (double
+buffering) and only a write that changes the pixel marks it dirty. With v2.7's single
+watch, Resident Evil 2 (WinCE, T7004D 50) showed its "press A to apply the display mode"
+screen as black, and the game goes black for good when that screen times out unanswered.
+
+dArkOS change: v2.7's save-state format (V59) is kept - the state holds the first
+watched framebuffer as before (upstream's V61 holds both); the second is recomputed.
+---
+diff --git a/core/hw/pvr/Renderer_if.cpp b/core/hw/pvr/Renderer_if.cpp
+index 6079cdc..a88fe4d 100644
+--- a/core/hw/pvr/Renderer_if.cpp
++++ b/core/hw/pvr/Renderer_if.cpp
+@@ -2,6 +2,7 @@
+ #include "spg.h"
+ #include "rend/texconv.h"
+ #include "rend/transform_matrix.h"
++#include "pvr_mem.h"
+ #include "cfg/option.h"
+ #include "emulator.h"
+ #include "serialize.h"
+@@ -30,9 +31,6 @@ static cResetEvent vramRollback;
+ 
+ // direct framebuffer write detection
+ static bool render_called = false;
+-u32 fb_watch_addr_start;
+-u32 fb_watch_addr_end;
+-bool fb_dirty;
+ 
+ static bool pend_rend;
+ static bool rendererEnabled = true;
+@@ -600,7 +598,7 @@ int rend_end_render(int tag, int cycles, int jitter, void *arg)
+ void rend_vblank()
+ {
+ 	if (config::EmulateFramebuffer
+-			|| (!render_called && fb_dirty && FB_R_CTRL.fb_enable))
++			|| (!render_called && FB_R_CTRL.fb_enable && FramebufferWatcher::Instance().isDirty()))
+ 	{
+ 		if (rend_is_enabled())
+ 		{
+@@ -611,21 +609,13 @@ void rend_vblank()
+ 			if (!config::EmulateFramebuffer)
+ 				DEBUG_LOG(PVR, "Direct framebuffer write detected");
+ 		}
+-		fb_dirty = false;
+ 	}
++
+ 	render_called = false;
+-	check_framebuffer_write();
+ 	emu.vblank();
+ 	swapIntervalDetector.vblank();
+ }
+ 
+-void check_framebuffer_write()
+-{
+-	u32 fb_size = (FB_R_SIZE.fb_y_size + 1) * (FB_R_SIZE.fb_x_size + FB_R_SIZE.fb_modulus) * 4;
+-	fb_watch_addr_start = (SPG_CONTROL.interlace ? FB_R_SOF2 : FB_R_SOF1) & VRAM_MASK;
+-	fb_watch_addr_end = fb_watch_addr_start + fb_size;
+-}
+-
+ void rend_cancel_emu_wait()
+ {
+ 	if (config::ThreadedRendering)
+@@ -682,20 +672,14 @@ void rend_serialize(Serializer& ser)
+ {
+ 	ser << fb_w_cur;
+ 	ser << render_called;
+-	ser << fb_dirty;
+-	ser << fb_watch_addr_start;
+-	ser << fb_watch_addr_end;
++	FramebufferWatcher::Instance().serialize(ser);
+ }
+ void rend_deserialize(Deserializer& deser)
+ {
+ 	deser >> fb_w_cur;
+ 	if (deser.version() >= Deserializer::V20)
+-	{
+ 		deser >> render_called;
+-		deser >> fb_dirty;
+-		deser >> fb_watch_addr_start;
+-		deser >> fb_watch_addr_end;
+-	}
++	FramebufferWatcher::Instance().deserialize(deser);
+ 	pend_rend = false;
+ 	fbAddrHistory[0] = 1;
+ 	fbAddrHistory[1] = 1;
+diff --git a/core/hw/pvr/Renderer_if.h b/core/hw/pvr/Renderer_if.h
+index 5fdb5de..c33edfb 100644
+--- a/core/hw/pvr/Renderer_if.h
++++ b/core/hw/pvr/Renderer_if.h
+@@ -100,11 +100,6 @@ private:
+ 
+ extern Renderer* renderer;
+ 
+-extern u32 fb_watch_addr_start;
+-extern u32 fb_watch_addr_end;
+-extern bool fb_dirty;
+-
+-void check_framebuffer_write();
+ static inline void rend_updatePalette() {
+ 	if (renderer != nullptr)
+ 		renderer->updatePalette = true;
+diff --git a/core/hw/pvr/pvr_mem.cpp b/core/hw/pvr/pvr_mem.cpp
+index 4b809d6..08975b6 100644
+--- a/core/hw/pvr/pvr_mem.cpp
++++ b/core/hw/pvr/pvr_mem.cpp
+@@ -226,11 +226,14 @@ void DYNACALL pvr_write32p(u32 addr, T data)
+ 		return;
+ 	}
+ 	addr &= ~(sizeof(T) - 1);
+-	u32 vaddr = addr & VRAM_MASK;
+-	if (vaddr >= fb_watch_addr_start && vaddr < fb_watch_addr_end)
+-		fb_dirty = true;
+-
+-	*(T *)&vram[pvr_map32(addr)] = data;
++	T *pVram = (T *)&vram[pvr_map32(addr)];
++	if constexpr (!Internal)
++	{
++		// check needed to avoid spurious FB write detections with VF3tb history videos
++		if (data != *pVram)
++			FramebufferWatcher::Instance().vramCheck(addr & VRAM_MASK);
++	}
++	*pVram = data;
+ }
+ template void pvr_write32p<u8, false>(u32 addr, u8 data);
+ template void pvr_write32p<u8, true>(u32 addr, u8 data);
+@@ -334,3 +337,82 @@ template void pvr_write_area4<u32, false>(u32 addr, u32 data);
+ template void pvr_write_area4<u8, true>(u32 addr, u8 data);
+ template void pvr_write_area4<u16, true>(u32 addr, u16 data);
+ template void pvr_write_area4<u32, true>(u32 addr, u32 data);
++
++
++FramebufferWatcher::FramebufferWatcher() {
++	fbSizeUpdated();
++	fbSofUpdated(FB_R_SOF1);
++}
++
++void FramebufferWatcher::fbSizeUpdated()
++{
++	size = (FB_R_SIZE.fb_y_size + 1) * (FB_R_SIZE.fb_x_size + FB_R_SIZE.fb_modulus) * 4;
++	fbs[0].end = fbs[0].start + size;
++	fbs[1].end = fbs[1].start + size;
++}
++
++void FramebufferWatcher::fbSofUpdated(u32 sof)
++{
++	u32 waddr = sof & VRAM_MASK;
++	if (waddr == fbs[0].start || waddr == fbs[1].start)
++		return;
++	fbs[1] = fbs[0];
++	fbs[0].start = waddr;
++	fbs[0].end = waddr + size;
++	fbs[0].dirty = false;
++	DEBUG_LOG(PVR, "FramebufferWatcher: watching new %x old %x SOF1 %x", fbs[0].start, fbs[1].start, sof);
++}
++
++void FramebufferWatcher::vramCheck(u32 vramOffset)
++{
++	for (Framebuffer& fb : fbs)
++	{
++		if (vramOffset >= fb.start && vramOffset < fb.end)
++		{
++			if (!fb.dirty)
++				DEBUG_LOG(PVR, "FB Write detected in [%x - %x]: %x", fb.start, fb.end, vramOffset);
++			fb.dirty = true;
++			break;
++		}
++	}
++}
++
++bool FramebufferWatcher::isDirty()
++{
++	for (Framebuffer& fb : fbs)
++		if (fb.dirty) {
++			fb.dirty = false;
++			return true;
++		}
++	return false;
++}
++
++void FramebufferWatcher::serialize(Serializer& ser)
++{
++	// dArkOS (v2.7's save state format V59): only the first framebuffer, as v2.7 saved its one watch;
++	// the second is recomputed on load (fbSizeUpdated). Upstream's V61 saves both.
++	ser << fbs[0].dirty;
++	ser << fbs[0].start;
++	ser << fbs[0].end;
++}
++
++void FramebufferWatcher::deserialize(Deserializer& deser)
++{
++	if (deser.version() >= Deserializer::V20)
++	{
++		deser >> fbs[0].dirty;
++		deser >> fbs[0].start;
++		deser >> fbs[0].end;
++		fbs[1] = {};
++	}
++	else {
++		fbs[0] = {};
++		fbs[1] = {};
++	}
++	fbSizeUpdated();
++}
++
++FramebufferWatcher& FramebufferWatcher::Instance() {
++	static FramebufferWatcher instance;
++	return instance;
++}
+diff --git a/core/hw/pvr/pvr_mem.h b/core/hw/pvr/pvr_mem.h
+index 2e2b147..2807091 100644
+--- a/core/hw/pvr/pvr_mem.h
++++ b/core/hw/pvr/pvr_mem.h
+@@ -24,3 +24,26 @@ template<typename T, bool Internal = false> void DYNACALL pvr_write32p(u32 addr,
+ // Area 4 handlers
+ template<typename T, bool upper> T DYNACALL pvr_read_area4(u32 addr);
+ template<typename T, bool upper> void DYNACALL pvr_write_area4(u32 addr, T data);
++
++class FramebufferWatcher
++{
++	FramebufferWatcher();
++
++	struct Framebuffer {
++		u32 start = 0;
++		u32 end = 0;
++		bool dirty = false;
++	};
++	Framebuffer fbs[2];
++	u32 size = 0;
++
++public:
++	void fbSizeUpdated();
++	void fbSofUpdated(u32 sof);
++	void vramCheck(u32 vramOffset);
++	bool isDirty();
++	void serialize(Serializer& ser);
++	void deserialize(Deserializer& deser);
++
++	static FramebufferWatcher& Instance();
++};
+diff --git a/core/hw/pvr/pvr_regs.cpp b/core/hw/pvr/pvr_regs.cpp
+index 0538b3c..cd57d5f 100644
+--- a/core/hw/pvr/pvr_regs.cpp
++++ b/core/hw/pvr/pvr_regs.cpp
+@@ -171,11 +171,9 @@ void pvr_WriteReg(u32 paddr,u32 data)
+ 		return;
+ 
+ 	case FB_R_SIZE_addr:
+-		if (PvrReg(addr, u32) != data)
+-		{
++		if (PvrReg(addr, u32) != data) {
+ 			PvrReg(addr, u32) = data;
+-			fb_dirty = false;
+-			check_framebuffer_write();
++			FramebufferWatcher::Instance().fbSizeUpdated();
+ 		}
+ 		return;
+ 
+@@ -192,6 +190,8 @@ void pvr_WriteReg(u32 paddr,u32 data)
+ 	case FB_R_SOF1_addr:
+ 	case FB_R_SOF2_addr:
+ 		data &= 0x00fffffc;
++		if (addr == FB_R_SOF1_addr)
++			FramebufferWatcher::Instance().fbSofUpdated(data);
+ 		rend_swap_frame(data);
+ 		break;
+ 
