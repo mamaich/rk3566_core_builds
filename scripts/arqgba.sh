@@ -41,7 +41,10 @@ bitness="$(getconf LONG_BIT)"
 # light ones): Arqulators 2579eab (the Game Boy: register writes in the middle of a line, the OAM bug, a
 # line's first tile takes a write made before it is fetched), the clock the same in every time zone and a
 # Fixed Start clock source, a games-list name compare that read past its end.
-commit="a4156f52c9b17c535d3073ca72ae2cc4f68fdc6f"
+# v2.6.1 (06ce1ec, 2026-12-25), 5 commits after a4156f5 (the upstream check of 2026-12-26, owner: take the
+# light ones): Arqulators ff0bf48 (Game Boy mid-line writes land where the hardware puts them), the row
+# tables of an affine sprite aligned for 32-bit ARM (a crash with clang there).
+commit="06ce1ec11cfb9dccd05b7ca287f622b181f3310a"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

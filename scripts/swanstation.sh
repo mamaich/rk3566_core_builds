@@ -15,7 +15,10 @@ bitness="$(getconf LONG_BIT)"
 # built-in copy of OpenBIOS starts a game when no PS1 BIOS is found, where the 2024 build the
 # image downloaded did not load the game at all.
 # c79458a (2026-12-13), for 1.14: the GPU rejects empty and mistyped poly-lines.
-commit="c79458aa0b1ec2b19705e4d1f2a9971db9b2590e"
+# main of 2026-12-26 (2f1c400), 79 commits after c79458a (the upstream check of 2026-12-26): the core
+# rewritten in C89 (the recompiler with its own AArch64 emitter in place of vixl; libretro-common for
+# hashing, CHD, replacement textures and the GL/Vulkan entry points), GPU, CD-ROM, MDEC and timer fixes.
+commit="2f1c400d4f65b6061f307bcd936ed9337cee3c1f"
 # The RK3566 rumble patch (the motor's duty cycle written to /sys/class/pwm/pwmchip0 or 1) is gone:
 # it no longer applied, and on the RG52 Mini those PWMs are the fan and the backlight, held by the
 # kernel and not exported, so it never wrote anything; the pad rumbles through RetroArch's rumble

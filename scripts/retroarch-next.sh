@@ -15,7 +15,11 @@ bitness="$(getconf LONG_BIT)"
 # master of 2026-12-23 (09cedfc), 182 commits after bca42dd (the upstream check of 2026-12-23): mostly the
 # menu (procedural icons, dual image view, thumbnails), the overlay canvas, widgets and tasks; every patch
 # applies as it is.
-commit="09cedfc0efc9eee3b0f201edc6a8c09e84e193bf"
+# master of 2026-12-26 (38436c2), 700 commits after 09cedfc (the upstream check of 2026-12-26): the menu,
+# the overlay canvas (colour pickers), widgets, Vulkan, FSR and more. 09 (menu sizes) carried by hand:
+# Material UI takes its scale from materialui_display_scale() now, so the factor goes on its render and
+# init calls; the rest apply with offsets.
+commit="38436c2344dd532a5d9f72f36a0e114a0179ce5b"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

@@ -2,13 +2,16 @@ From: dArkOS RG52 Mini port
 Subject: Menus sized for a 5-inch 720p panel
 
 Patches 0005, 0006 and 0009 of v1.22.2 for master: Ozone at 1.9 times the
-DPI scale, its widgets at 1.5 times, Material UI (GLUI) at 2 times.
+DPI scale, its widgets at 1.5 times, Material UI (GLUI) at 2 times. Since
+master of 2026-12-26 Material UI takes its scale from
+materialui_display_scale(): the factor goes on its render and init calls,
+not on the ticker's (which had none before either).
 
 diff --git a/gfx/gfx_widgets.c b/gfx/gfx_widgets.c
-index ba760c1..65956b5 100644
+index 6585b14..def18ee 100644
 --- a/gfx/gfx_widgets.c
 +++ b/gfx/gfx_widgets.c
-@@ -1401,6 +1401,11 @@ float gfx_widgets_scale_factor(void *data_disp, void *settings_data,
+@@ -1470,6 +1470,11 @@ float gfx_widgets_scale_factor(void *data_disp, void *settings_data,
     volatile float scale_factor      = 0.0f;
     scale_factor = gfx_display_get_dpi_scale(p_disp,
           settings_data, dims, fullscreen, true);
@@ -21,32 +24,32 @@ index ba760c1..65956b5 100644
  }
  
 diff --git a/menu/drivers/materialui.c b/menu/drivers/materialui.c
-index e7fc3f2..4c4a6f4 100644
+index eb1ae3f..5c79a4b 100644
 --- a/menu/drivers/materialui.c
 +++ b/menu/drivers/materialui.c
-@@ -8068,7 +8068,7 @@ static void materialui_render(void *data,
+@@ -8214,7 +8214,7 @@ static void materialui_render(void *data,
+ 
     /* Check whether screen dimensions, menu scale
      * factor or layout optimisation settings have changed */
-    scale_factor = gfx_display_get_dpi_scale(p_disp, settings,
--         dims, false, false);
-+         dims, false, false) * 2.000f;
+-   scale_factor = materialui_display_scale(p_disp, settings, dims);
++   scale_factor = materialui_display_scale(p_disp, settings, dims) * 2.000f;
  
     if (   (scale_factor != mui->last_scale_factor)
         || (dims != mui->last_dims)
-@@ -15007,7 +15007,7 @@ static void *materialui_init(void **userdata, bool video_is_threaded)
+@@ -15171,7 +15171,7 @@ static void *materialui_init(void **userdata, bool video_is_threaded)
+    out_dims = video_driver_get_output_dims();
+ 
     mui->last_dims                         = out_dims;
-    mui->last_scale_factor                 = gfx_display_get_dpi_scale(
-          p_disp, settings, out_dims,
--         false, false);
-+         false, false) * 2.000f;
+-   mui->last_scale_factor                 = materialui_display_scale(p_disp, settings, out_dims);
++   mui->last_scale_factor                 = materialui_display_scale(p_disp, settings, out_dims) * 2.000f;
     mui->dip_base_unit_size                = mui->last_scale_factor
        * MUI_DIP_BASE_UNIT_SIZE;
     mui->flags                             = 0;
 diff --git a/menu/drivers/ozone.c b/menu/drivers/ozone.c
-index d8d3b6f..7015f7b 100644
+index 82a8caf..5996c97 100644
 --- a/menu/drivers/ozone.c
 +++ b/menu/drivers/ozone.c
-@@ -12508,7 +12508,7 @@ static void *ozone_init(void **userdata, bool video_is_threaded)
+@@ -12940,7 +12940,7 @@ static void *ozone_init(void **userdata, bool video_is_threaded)
     ozone->last_framebuffer_opacity              = -1.0f;
     ozone->last_dims                             = out_dims;
     ozone->last_scale_factor                     = gfx_display_get_dpi_scale(p_disp,
@@ -55,7 +58,7 @@ index d8d3b6f..7015f7b 100644
     ozone->last_thumbnail_scale_factor           = settings->floats.ozone_thumbnail_scale_factor;
  
     ozone->entries_old                           = NULL;
-@@ -14131,7 +14131,7 @@ static void ozone_render(void *data,
+@@ -14673,7 +14673,7 @@ static void ozone_render(void *data,
     /* Check whether screen dimensions or menu scale
      * factor have changed */
     scale_factor               = gfx_display_get_dpi_scale(p_disp, settings,
