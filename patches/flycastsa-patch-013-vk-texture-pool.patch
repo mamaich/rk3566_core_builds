@@ -1,0 +1,59 @@
+From 09efa7007b10adf95c970cd078ebacc1b219dedd Mon Sep 17 00:00:00 2001
+From: ArtManul <artmanul@gmail.com>
+Date: Sun, 20 Dec 2026 16:03:32 +0500
+Subject: [PATCH] vulkan: reuse command pool allocations for per-frame texture
+ uploads (#2680)
+
+Upstream flycast commit 09efa700 (dev, 2026-12-20; EasyCast's pull request #2680), on v2.7
+for dArkOS (2026-12-26): the texture upload command pool is reset each frame without
+eReleaseResources, so the driver keeps its allocations for the next frame.
+---
+diff --git a/core/rend/vulkan/commandpool.cpp b/core/rend/vulkan/commandpool.cpp
+index 5e34110..6e0b96c 100644
+--- a/core/rend/vulkan/commandpool.cpp
++++ b/core/rend/vulkan/commandpool.cpp
+@@ -58,7 +58,7 @@ void CommandPool::Term()
+ 	commandPools.clear();
+ }
+ 
+-void CommandPool::BeginFrame()
++void CommandPool::BeginFrame(vk::CommandPoolResetFlags resetFlags)
+ {
+ 	if (frameStarted)
+ 		return;
+@@ -71,7 +71,7 @@ void CommandPool::BeginFrame()
+ 	std::vector<vk::UniqueCommandBuffer>& freeBuf = freeBuffers[index];
+ 	std::move(inFlightBuf.begin(), inFlightBuf.end(), std::back_inserter(freeBuf));
+ 	inFlightBuf.clear();
+-	device.resetCommandPool(*commandPools[index], vk::CommandPoolResetFlagBits::eReleaseResources);
++	device.resetCommandPool(*commandPools[index], resetFlags);
+ 	inFlightObjects[index].clear();
+ 	lastBuffers.clear();
+ }
+diff --git a/core/rend/vulkan/commandpool.h b/core/rend/vulkan/commandpool.h
+index 3f42f66..3fb868e 100644
+--- a/core/rend/vulkan/commandpool.h
++++ b/core/rend/vulkan/commandpool.h
+@@ -29,7 +29,7 @@ class CommandPool : public FlightManager
+ public:
+ 	void Init(size_t chainSize = 2);
+ 	void Term();
+-	void BeginFrame();
++	void BeginFrame(vk::CommandPoolResetFlags resetFlags = vk::CommandPoolResetFlagBits::eReleaseResources);
+ 	void EndFrame();
+ 	void EndFrameAndWait();
+ 	vk::CommandBuffer Allocate(bool submitLast = false);
+diff --git a/core/rend/vulkan/vulkan_renderer.cpp b/core/rend/vulkan/vulkan_renderer.cpp
+index 2af8fdd..2d093c7 100644
+--- a/core/rend/vulkan/vulkan_renderer.cpp
++++ b/core/rend/vulkan/vulkan_renderer.cpp
+@@ -97,7 +97,8 @@ void BaseVulkanRenderer::Process(TA_context* ctx)
+ 		resetTextureCache = false;
+ 	}
+ 
+-	texCommandPool.BeginFrame();
++	// Let the driver reuse pool allocations for texture uploads on subsequent frames.
++	texCommandPool.BeginFrame({});
+ 	textureCache.SetCurrentIndex(texCommandPool.GetIndex());
+ 	textureCache.Cleanup();
+ 

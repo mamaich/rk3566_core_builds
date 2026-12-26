@@ -22,6 +22,12 @@ bitness="$(getconf LONG_BIT)"
 # CPU watched at the last two framebuffer addresses, a write counted only when it changes the pixel;
 # Resident Evil 2's (WinCE) "press A to apply the display mode" screen was black on v2.7, so the
 # game went black for good when that screen timed out. v2.7's save-state format is kept.
+# patch 012 (2026-12-26, for 1.15): ours, Full MMU (WinCE games): the recompiler's address table is
+# flushed by clearing only the entries filled since the last flush, not with memset (32 KiB on each
+# address space change, ~2800 a frame); Resident Evil 2's "load game" screen 21 fps instead of 14
+# (FLYCAST_LUT_DIRTY=0 turns it off).
+# patch 013 (2026-12-26, for 1.15): upstream's 09efa700 (dev, 2026-12-20, EasyCast's #2680): the
+# Vulkan texture uploads' command pool keeps its allocations from frame to frame.
 TAG="v2.7"
 
 	# flycastsa build

@@ -1,0 +1,111 @@
+Address table flush of Full MMU: only the entries filled since the last flush
+
+dArkOS's own change (2026-12-26), for Full MMU (Windows CE games).
+
+The recompiler's address table (mmuAddressLUT, 4 MiB) was flushed with memset: 32 KiB on
+every change of the address space (ASID) and 2 MiB on a TLB flush. Resident Evil 2 (WinCE)
+changes the ASID about 2800 times a frame on its "load game" screen, and memset took
+17.6 % of the SH4 thread there. Now the user-memory entries filled since the last flush
+are listed (up to 16384), and a flush clears just those; past that many, the flushes fall
+back to memset until the next full one. The table's contents are the same as before at
+every point. On that screen: about 21 frames a second instead of 14, the SH4 thread busy
+in both. Games without Full MMU do not use the table.
+
+FLYCAST_LUT_DIRTY=0 turns it off (default on; the value is printed to stderr at start).
+---
+diff --git a/core/hw/sh4/modules/mmu.cpp b/core/hw/sh4/modules/mmu.cpp
+index af9de30..805821d 100644
+--- a/core/hw/sh4/modules/mmu.cpp
++++ b/core/hw/sh4/modules/mmu.cpp
+@@ -1,4 +1,6 @@
+ #include "mmu.h"
++#include <cstdio>
++#include <cstdlib>
+ #include "hw/mem/addrspace.h"
+ #include "hw/sh4/sh4_if.h"
+ #include "hw/sh4/sh4_interrupts.h"
+@@ -461,6 +463,15 @@ void mmu_set_state()
+ 
+ #ifdef FAST_MMU
+ u32 mmuAddressLUT[0x100000];
++u32 mmuLutDirty[MMU_LUT_DIRTY_MAX];
++// Starts overflowed: the first full flush (MMU_reset) leaves the user half known to be clear.
++u32 mmuLutDirtyCount = MMU_LUT_DIRTY_MAX + 1;
++bool mmuLutDirtyOn = [] {
++	const char *e = std::getenv("FLYCAST_LUT_DIRTY");
++	bool v = e == nullptr || *e == '\0' || std::atoi(e) != 0;
++	std::fprintf(stderr, "FLYCAST_LUT_DIRTY=%d\n", v ? 1 : 0);
++	return v;
++}();
+ #endif
+ 
+ void MMU_init()
+diff --git a/core/hw/sh4/modules/mmu.h b/core/hw/sh4/modules/mmu.h
+index 5deb2b3..6de6748 100644
+--- a/core/hw/sh4/modules/mmu.h
++++ b/core/hw/sh4/modules/mmu.h
+@@ -137,15 +137,47 @@ void mmu_TranslateSQW(u32 adr, u32* out);
+ // maps 4K virtual page number to physical address
+ extern u32 mmuAddressLUT[0x100000];
+ 
++// dArkOS: the user-memory entries of mmuAddressLUT filled since they were last cleared, so that a flush clears just
++// those instead of 32 KiB (ASID change) or 2 MiB (TLB flush) with memset. mmuLutDirtyCount > MMU_LUT_DIRTY_MAX:
++// overflowed, the next flushes use memset until a full one. mmuLutDirtyOn: FLYCAST_LUT_DIRTY (default 1).
++constexpr u32 MMU_LUT_DIRTY_MAX = 16384;
++extern u32 mmuLutDirty[MMU_LUT_DIRTY_MAX];
++extern u32 mmuLutDirtyCount;
++extern bool mmuLutDirtyOn;
++
++static inline void mmuLutDirtyAdd(u32 index)
++{
++	if (mmuLutDirtyCount < MMU_LUT_DIRTY_MAX)
++		mmuLutDirty[mmuLutDirtyCount] = index;
++	if (mmuLutDirtyCount <= MMU_LUT_DIRTY_MAX)
++		mmuLutDirtyCount++;
++}
++
+ static inline void mmuAddressLUTFlush(bool full)
+ {
++	constexpr u32 slotPages = (32 * 1024 * 1024) >> 12;
++	if (mmuLutDirtyOn && mmuLutDirtyCount <= MMU_LUT_DIRTY_MAX)
++	{
++		const u32 limit = full ? (u32)(sizeof(mmuAddressLUT) / sizeof(mmuAddressLUT[0]) / 2) : slotPages;
++		u32 kept = 0;
++		for (u32 i = 0; i < mmuLutDirtyCount; i++)
++		{
++			const u32 index = mmuLutDirty[i];
++			if (index < limit)
++				mmuAddressLUT[index] = 0;
++			else
++				mmuLutDirty[kept++] = index;
++		}
++		mmuLutDirtyCount = kept;
++		return;
++	}
+ 	if (full)
++	{
+ 		memset(mmuAddressLUT, 0, sizeof(mmuAddressLUT) / 2);	// flush user memory
++		mmuLutDirtyCount = 0;
++	}
+ 	else
+-	{
+-		constexpr u32 slotPages = (32 * 1024 * 1024) >> 12;
+ 		memset(mmuAddressLUT, 0, slotPages * sizeof(u32));		// flush slot 0
+-	}
+ }
+ #endif
+ 
+@@ -171,7 +203,12 @@ static inline u32 DYNACALL mmuDynarecLookup(u32 vaddr, u32 write, u32 pc)
+ 	}
+ #ifdef FAST_MMU
+ 	if (vaddr >> 31 == 0)
+-		mmuAddressLUT[vaddr >> 12] = paddr & ~0xfff;
++	{
++		u32& entry = mmuAddressLUT[vaddr >> 12];
++		if (entry == 0 && (paddr & ~0xfff) != 0)
++			mmuLutDirtyAdd(vaddr >> 12);
++		entry = paddr & ~0xfff;
++	}
+ #endif
+ 
+ 	return paddr;
