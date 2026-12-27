@@ -185,8 +185,13 @@ NANO="8d68e5ecaab"
 # value-profile site with a repeated value): run again, clean. Against the 2127.1.1 profile on the same core: the
 # same fps at the 60 fps limit with RetroArch's threads 2-3 points of a core lower in the four games; in fast
 # forward Super Mario 3D Land 118.3 core frames a second against 118.0, the remake 86.2 against 83.0.
-PGO="pgo/azahar-nano-21271-20261220.profdata.gz"
-PGO_SHA256="72a9d3800bc0b52ddb3cdb188318b5379b084277d9b03b6a8b9abb7e320ec4c8"
+# 2026-12-27 (1.15: the series 000-077, 072-077 had no profile of their own): that profile merged with one
+# trained on this series as for 1.14 (the same six games and ways, 90 s each); the new runs weighted 47 so both
+# carry about the same total count. Each run's count checked on its own (1.2 to 8.8 billion), no
+# "invalid profile" warning. On the training core Super Mario 3D Land and Sonic Lost World held 60 frames a
+# second. Measured on the console only by the test image's smoke (1.15's console tests minimal, the owner).
+PGO="pgo/azahar-nano-21271-20261227.profdata.gz"
+PGO_SHA256="c1ea4fb53d68299e5e559f1ff46b3d1cae17cd0afa6c9094def512cd547c9882"
 
 	# Libretro Azahar (Nintendo 3DS) build
 	if [[ "$var" == "azahar" ]] && [[ "$bitness" == "64" ]]; then
