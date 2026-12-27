@@ -19,7 +19,11 @@ bitness="$(getconf LONG_BIT)"
 # the overlay canvas (colour pickers), widgets, Vulkan, FSR and more. 09 (menu sizes) carried by hand:
 # Material UI takes its scale from materialui_display_scale() now, so the factor goes on its render and
 # init calls; the rest apply with offsets.
-commit="38436c2344dd532a5d9f72f36a0e114a0179ce5b"
+# master of 2026-12-27 (623e255), 288 commits after 38436c2 (the upstream check of 2026-12-27): the overlay
+# canvas and its procedural controls, widgets, media playback, cloud sync, recording, C89 builds. Every
+# patch applies with offsets; GBA, SNES, Mega Drive, FBNeo, PS1 and GBC at 60 fps on the console, the same
+# CPU and pictures as 38436c2.
+commit="623e255283fcf9b6b1432cebf984abb5ae776d14"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

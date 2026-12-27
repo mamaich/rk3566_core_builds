@@ -18,7 +18,10 @@ bitness="$(getconf LONG_BIT)"
 # main of 2026-12-26 (2f1c400), 79 commits after c79458a (the upstream check of 2026-12-26): the core
 # rewritten in C89 (the recompiler with its own AArch64 emitter in place of vixl; libretro-common for
 # hashing, CHD, replacement textures and the GL/Vulkan entry points), GPU, CD-ROM, MDEC and timer fixes.
-commit="2f1c400d4f65b6061f307bcd936ed9337cee3c1f"
+# main of 2026-12-27 (23910d4), 26 commits after 2f1c400 (the upstream check of 2026-12-27): GPU fixes
+# (palettes, poly-lines, sprites at odd texels, interlaced fields, the dot clock), the hardware renderers
+# (texels and blending at 1x, VRAM over a change of resolution), LibCrypt discs without an SBI file.
+commit="23910d47beb586463339c7504ac486fb4c7cfbd7"
 # The RK3566 rumble patch (the motor's duty cycle written to /sys/class/pwm/pwmchip0 or 1) is gone:
 # it no longer applied, and on the RG52 Mini those PWMs are the fan and the backlight, held by the
 # kernel and not exported, so it never wrote anything; the pad rumbles through RetroArch's rumble
