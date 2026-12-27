@@ -138,6 +138,17 @@ bitness="$(getconf LONG_BIT)"
 # written is found by comparing the page with a copy (GSP cache flushes, every refresh, state saves, write-backs).
 # The Luigi's Mansion remake in fast forward 149 % -> 154 %, at the 60 fps limit RetroArch 77 -> 63 % of a core;
 # Super Mario 3D Land in fast forward 199 % -> 203 %; the others the same. Trained before it too.
+# 074-077 (2026-12-27, for 1.15): from ROCKNIX's azahar-lr (its "Spruce version" with Noxwell's changes, ROCKNIX
+# PR #3781; its 0101-0117 are this series already). 074 (their 0000): the shader JIT's far calls (geometry shader
+# EMIT, LogCritical) load the absolute address, as the code is generated into a vector and copied afterwards; this
+# core is mapped above 4 GiB, where the old code chose the same, so its code does not change. 075 (0118): with the
+# OpenGL renderer the disk shader cache loads on the GL context's thread again (027 moved it onto a thread of its
+# own, which has no context); OpenGL still does not draw here (docs/KNOWN-ISSUES.md, Azahar, "GLES"). 076 (0119):
+# the core option Shader Compile Fallback (Skip, the default as before / Ubershader / Wait). 077 (0120): the core
+# option Async GPU (Auto, the default as before: on with the Mali driver / Enabled / Disabled), read when a game
+# starts, after the environment variables, which still decide for tests. Checked on the console: Super Mario 3D
+# Land and Castlevania at 60 fps on the defaults; Disabled and Ubershader at 60, no GPU thread. Not their 0121
+# (motion axes; no motion sensor here) or 0201-0203 (the standalone Qt build).
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played
