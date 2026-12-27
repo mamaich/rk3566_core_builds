@@ -46,7 +46,15 @@ bitness="$(getconf LONG_BIT)"
 # made, a PAL game without PAL60 boots without progressive scan, game settings for a dozen games (No
 # More Heroes 2, GoldenEye 007, Finest Hour...); none of the files our patches touch. Built with the same
 # profile; not measured on its own: the image's smoke run has the ND Demo (1.15's second test build: 47.9).
-TAG="9548f1e2872eeb9f9fdcc9dbcf3ba856d4f7b15a"
+# master of 2026-12-27 (53f2f92, 129 commits after 9548f1e; the upstream check of 2026-12-27, the owner: take
+# everything, the heavy ones after measuring): x64's JIT and DSP JIT, Android, Qt, bounds checks (FIFO, ELF, disc
+# extraction, NetPlay), cleanups. Externals (SDL 3.4.22, lz4, glslang, liblzma, libusb, zlib-ng, gettext) moved
+# to CMake's FetchContent: like cubeb they download at configure. Savestates are version 194 (192 before): those
+# of 1.14 and of the 1.15 test images do not load (the owner, 2026-12-27: not a concern). Our patches apply.
+# Built with the same profile; on an RG52 Mini (2026-12-27), after a warm-up, 2 rounds against 9548f1e: the ND
+# Demo 50.1 / 49.3 fps against 50.1 / 49.2, Metroid Prime from boot 37.4 / 37.2 against 37.6 / 37.0, the
+# Soulcalibur II demo from boot 36.1 / 36.0 against 36.2 / 36.1, the same CPU; sound playing, no GPU faults.
+TAG="53f2f92cea5b38fb5cc3308a9a1c13ad04842ecf"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)
