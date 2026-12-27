@@ -12,6 +12,13 @@
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
 
+# Pinned (dArkOS, 2026-12-27): 21727fe (2026-12-23), the commit the 1.15 test images were built from.
+# The recipe used to build master's head; on 2026-12-27 upstream dropped SDL2 from sa2 (977d361, SDL3
+# only, with SDL_ENABLE_OLD_NAMES gone in 02a9d8a) and the build-fix patch no longer applied, which
+# would have stopped the image build. A newer commit is a deliberate update (to SDL3), not whatever
+# master holds on the build's day.
+commit="21727fe017b629d21245af9ac150ab233c97b133"
+
 	# applewin standalone package
 	if [[ "$var" == "applewinsa" ]] && [[ "$bitness" == "64" ]]; then
 	 cd $cur_wd
@@ -54,6 +61,12 @@ bitness="$(getconf LONG_BIT)"
      done
 
 	 cd AppleWin
+	 git checkout $commit && git submodule update --init --recursive
+	 if [[ $? != "0" ]]; then
+		echo " "
+		echo "There was an error while checking out applewin at $commit.  Stopping here."
+		exit 1
+	 fi
 	 
 	 applewinsa_patches=$(find *.patch)
 	 
