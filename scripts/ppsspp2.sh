@@ -13,7 +13,9 @@
 # (dArkOS build_sdl3.sh, before this) and SDL3_ttf, which is built here from its release and kept private
 # to the emulator: it goes to /opt/ppsspp2/lib, found through the binary's RPATH.
 # Patches: patches/ppsspp2-patch-*, ours for 1.20 ported to 2.0 (001-010) and 011, Smart Auto Frameskip
-# from EasyPSP 0.0.5 (artmanul7/easypsp, GPL-2.0-or-later).
+# from EasyPSP 0.0.5 (artmanul7/easypsp, GPL-2.0-or-later); first of them 000, jokubasver's performance
+# patch from christianhaitian's rk3566_core_builds (91a8a17, 2026-12-26): the GE on a thread of its own,
+# ARM64 JIT and draw-engine work; its parts left out and the console's numbers are in its header.
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
