@@ -1,0 +1,34 @@
+Full MMU turned on during a game: the code compiled before is compiled again (upstream #2706)
+
+Upstream's #2706 (merged 2026-12-26, "mmu: rebuild the code when full MMU is enabled on demand"),
+its common part. flycast turns Full MMU on when a game maps a page through the TLB after
+setting MMUCR.AT (homebrew on KallistiOS that calls mmu_init_basic() and then
+mmu_page_map_static(), such as the Dreamcast port of Super Mario 64). Unlike the MMUCR write
+(ccn.cpp), that switch did not reset the recompiler's code cache, so the blocks compiled
+before it went on running without address translation. Now it resets the cache as the MMUCR
+write does. Upstream's other part, for the arm32 recompiler (its main loop generated for one
+MMU mode), is not needed on arm64. In v2.7 the switch is in fastmmu.cpp's UTLB_Sync
+(FAST_MMU), where upstream has it in MMU::UTLBSync. Windows CE games turn Full MMU on through
+the MMUCR write and are not concerned.
+---
+diff --git a/core/hw/sh4/modules/fastmmu.cpp b/core/hw/sh4/modules/fastmmu.cpp
+index c592207..4e8b4c6 100644
+--- a/core/hw/sh4/modules/fastmmu.cpp
++++ b/core/hw/sh4/modules/fastmmu.cpp
+@@ -21,6 +21,7 @@
+ #include "hw/sh4/sh4_core.h"
+ #include "types.h"
+ #include "stdclass.h"
++#include "emulator.h"
+ 
+ #ifdef FAST_MMU
+ 
+@@ -231,6 +232,8 @@ bool UTLB_Sync(u32 entry)
+ 			mmuOn = true;
+ 			NOTICE_LOG(SH4, "Enabling on-demand Full MMU support");
+ 			mmu_set_state();
++			// The code compiled so far doesn't translate addresses
++			emu.getSh4Executor()->ResetCache();
+ 		}
+ 	}
+ 	return true;

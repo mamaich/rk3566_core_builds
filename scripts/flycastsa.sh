@@ -28,6 +28,9 @@ bitness="$(getconf LONG_BIT)"
 # (FLYCAST_LUT_DIRTY=0 turns it off).
 # patch 013 (2026-12-26, for 1.15): upstream's 09efa700 (dev, 2026-12-20, EasyCast's #2680): the
 # Vulkan texture uploads' command pool keeps its allocations from frame to frame.
+# patch 014 (2026-12-27, for 1.15): upstream's #2706 (merged 2026-12-26), its common part: when Full MMU
+# turns on during a game (a TLB mapping after MMUCR.AT, KallistiOS homebrew such as the Dreamcast port of
+# Super Mario 64), the code compiled before is thrown away, as on the MMUCR write; it ran on untranslated.
 TAG="v2.7"
 
 	# flycastsa build
