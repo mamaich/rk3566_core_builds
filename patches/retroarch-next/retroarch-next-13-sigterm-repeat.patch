@@ -1,0 +1,63 @@
+From: dArkOS RG52 Mini port
+Subject: A SIGTERM repeated within 8 seconds is the same request to quit
+
+Patch 0028 of v1.22.2 for master. systemd sends SIGTERM to every process of
+a unit it stops and, as soon as the unit's main process is gone, once more
+to what is left: a few ms after the first when that process is a launcher
+script. Master ends at once on a second signal (_exit(1) in the handler,
+where 1.22.2 had exit(1)), so a game ended by the stop of its unit quit
+without its save memory written. A signal within 8 seconds of the first is
+now that request again; a later one still ends RetroArch at once.
+
+Checked on the console 2026-12-30, a unit with mupen64plus_next stopped by
+systemd: as built before, the journal has nothing from RetroArch after the
+stop (3 of 3; the output it had buffered was lost with it); with the patch
+the buffered output comes out (3 of 3) and, with the log on, "[Runtime]
+Content ran for a total of ..." (2 of 2), gone in 0.6 s.
+
+--- a/frontend/drivers/platform_unix.c
++++ b/frontend/drivers/platform_unix.c
+@@ -38,6 +38,7 @@
+ #endif
+ 
+ #include <signal.h>
++#include <time.h>
+ #include <rthreads/rthreads.h>
+ 
+ #ifdef HAVE_CONFIG_H
+@@ -203,6 +204,10 @@
+  * unix_sighandler_quit, and a video driver coming up clears those, but
+  * never a signal that arrived meanwhile. */
+ static retro_atomic_int_t unix_sighandler_signals = RETRO_ATOMIC_INT_INITIALIZER(0);
++/* CLOCK_MONOTONIC seconds of the signal that began the quit. */
++static volatile sig_atomic_t unix_sighandler_first;
++/* For this long after it a repeat is the same request, see the handler. */
++#define UNIX_SIGHANDLER_GRACE 8
+ 
+ #ifndef ANDROID
+ static enum frontend_fork unix_fork_mode = FRONTEND_FORK_NONE;
+@@ -4390,11 +4395,23 @@
+ static void frontend_unix_sighandler(int sig)
+ {
+    int quit;
++   struct timespec now;
+ #ifdef VALGRIND_PRINTF_BACKTRACE
+    VALGRIND_PRINTF_BACKTRACE("SIGINT");
+ #endif
+    (void)sig;
+-   retro_atomic_fetch_add_int(&unix_sighandler_signals, 1);
++   /* A signal within UNIX_SIGHANDLER_GRACE seconds of the one that began
++    * the quit is that request again, not a demand to stop at once. systemd
++    * sends SIGTERM to what is left of a unit a second time as soon as the
++    * unit's main process is gone (stop-sigterm, then final-sigterm): a few
++    * ms after the first when that process is a launcher script. The quit
++    * then ended here, and the game's save memory was never written. */
++   clock_gettime(CLOCK_MONOTONIC, &now);
++   if (     retro_atomic_load_acquire_int(&unix_sighandler_signals) >= 1
++         && now.tv_sec - unix_sighandler_first < UNIX_SIGHANDLER_GRACE)
++      return;
++   if (retro_atomic_fetch_add_int(&unix_sighandler_signals, 1) == 0)
++      unix_sighandler_first = now.tv_sec;
+    quit = retro_atomic_fetch_add_int(&unix_sighandler_quit, 1) + 1;
+    if (quit == 1)
+    {

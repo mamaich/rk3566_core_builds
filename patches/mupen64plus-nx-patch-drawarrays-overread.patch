@@ -1,0 +1,39 @@
+From: dArkOS RG52 Mini port
+Subject: GLideN64's threaded wrapper copies the vertices a draw uses, not one more
+
+GLideN64 takes its unbuffered drawer on GLES unless it finds buffer storage,
+and finds none on the RG52 Mini (the Mali blob and Mesa's panfrost alike).
+With the threaded renderer wrDrawArrays then copies the caller's vertex
+array into the ring buffer for the GL thread, and it took (count + 1)
+vertices: one, 88 bytes, more than the draw reads. renderAndDrawTriangles
+(software clipping, always on with GLES) draws from a std::vector, and when
+clipping fills that vector to its reserve the extra vertex lies past the
+block. Where the block is the last thing mapped in its heap the copy runs
+into an unmapped page: a segmentation fault in memmove under
+RingBufferPool::createPoolBuffer, on the emulator's thread, at a random
+moment of a game. Seen three times in about 40 runs of AeroGauge's demo
+under retroarch-next and Mesa, 16-17 s in.
+
+The draw needs first + count vertices: the GL thread draws from "first" in
+the copy. (With first > 1, as N64 depth compare's one triangle at a time
+path calls it, count + 1 was too few.)
+
+Checked on the console 2026-12-30 with an allocator that ends every block
+of a whole number of vertices at an unreadable page: as released the core
+faults there in every run (5 of 5: both GPU drivers, both RetroArch
+builds), with this change in none (6 of 6). gonetz/GLideN64 master
+(a04081a) has the same line; the standalone mupen64plus, built from it, did
+not fault under the same allocator (2 runs, the Mali blob) and is left as
+it is.
+
+--- a/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.cpp
+@@ -365,7 +365,7 @@
+ 				executeCommand(GlDrawArraysCommand::get(mode, first, count));
+ 			} else {
+ 				const char* ptr = GlVertexAttribPointerManager::getSmallestPtr();
+-				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (count + 1)*GlVertexAttribPointerManager::getStride());
++				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (first + count)*GlVertexAttribPointerManager::getStride());
+ 				executeCommand(GlDrawArraysUnbufferedCommand::get(mode, first, count, buffer));
+ 			}
+ 		} else {
