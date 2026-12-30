@@ -1,0 +1,113 @@
+From: dArkOS RG52 Mini port
+Subject: OGL: the index range of a draw is named (glDrawRangeElements[BaseVertex])
+
+A GPU that shades a draw's vertices before it sorts the primitives into tiles
+(Mali's job manager) needs the lowest and the highest index of an indexed
+draw. glDrawElements does not say, so Mesa's panfrost reads every index back
+from the index buffer. Dolphin streams its indices into a persistently mapped
+buffer, which is write-combined memory there and slow to read, and the
+driver's cache of ranges never hits a stream. In the ND Demo 41 % of the video
+thread was u_vbuf_get_minmax_index_mapped().
+
+The vertex manager knows the range: a batch's indices are below its number of
+vertices (times four, plus the corner, for points and lines expanded in the
+vertex shader). CommitBuffer() keeps that limit and DrawIndexed() passes it
+on. A utility draw is committed with the primitive type of the last GX batch:
+its limit can be four times too high, never too low.
+
+RG52 Mini, the panfrost mode (Mesa 26.3.3 on a Mali-G52), ND Demo on OpenGL:
+18.3 -> 25.5 frames a second, the video thread from 73 % to 50 % of a core.
+
+diff --git a/Source/Core/VideoBackends/OGL/OGLGfx.cpp b/Source/Core/VideoBackends/OGL/OGLGfx.cpp
+index ff5402ba03..4d4ba53a71 100644
+--- a/Source/Core/VideoBackends/OGL/OGLGfx.cpp
++++ b/Source/Core/VideoBackends/OGL/OGLGfx.cpp
+@@ -12,6 +12,7 @@
+ #include "VideoBackends/OGL/OGLPipeline.h"
+ #include "VideoBackends/OGL/OGLShader.h"
+ #include "VideoBackends/OGL/OGLTexture.h"
++#include "VideoBackends/OGL/OGLVertexManager.h"
+ #include "VideoBackends/OGL/ProgramShaderCache.h"
+ #include "VideoBackends/OGL/SamplerCache.h"
+ 
+@@ -279,16 +280,34 @@ void OGLGfx::Draw(u32 base_vertex, u32 num_vertices)
+ 
+ void OGLGfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
+ {
++  const GLenum primitive = static_cast<const OGLPipeline*>(m_current_pipeline)->GetGLPrimitive();
++  const u16* const indices = static_cast<u16*>(nullptr) + base_index;
++
++  // The range of the indices is named where it is known. A driver that shades a draw's vertices before it
++  // sorts the primitives into tiles needs that range, and without it reads every index back to find it:
++  // Mesa's panfrost spent 41 % of the video thread there, the index buffer being mapped uncached.
++  const u32 index_limit =
++      static_cast<const VertexManager*>(g_vertex_manager.get())->GetCommittedIndexLimit();
++
+   if (g_ogl_config.bSupportsGLBaseVertex)
+   {
+-    glDrawElementsBaseVertex(static_cast<const OGLPipeline*>(m_current_pipeline)->GetGLPrimitive(),
+-                             num_indices, GL_UNSIGNED_SHORT,
+-                             static_cast<u16*>(nullptr) + base_index, base_vertex);
++    if (index_limit > 0 && glDrawRangeElementsBaseVertex)
++    {
++      glDrawRangeElementsBaseVertex(primitive, 0, index_limit - 1, num_indices, GL_UNSIGNED_SHORT,
++                                    indices, base_vertex);
++    }
++    else
++    {
++      glDrawElementsBaseVertex(primitive, num_indices, GL_UNSIGNED_SHORT, indices, base_vertex);
++    }
++  }
++  else if (index_limit > 0)
++  {
++    glDrawRangeElements(primitive, 0, index_limit - 1, num_indices, GL_UNSIGNED_SHORT, indices);
+   }
+   else
+   {
+-    glDrawElements(static_cast<const OGLPipeline*>(m_current_pipeline)->GetGLPrimitive(),
+-                   num_indices, GL_UNSIGNED_SHORT, static_cast<u16*>(nullptr) + base_index);
++    glDrawElements(primitive, num_indices, GL_UNSIGNED_SHORT, indices);
+   }
+ }
+ 
+diff --git a/Source/Core/VideoBackends/OGL/OGLVertexManager.cpp b/Source/Core/VideoBackends/OGL/OGLVertexManager.cpp
+index 614d066a5b..4965c3dd2a 100644
+--- a/Source/Core/VideoBackends/OGL/OGLVertexManager.cpp
++++ b/Source/Core/VideoBackends/OGL/OGLVertexManager.cpp
+@@ -180,6 +180,15 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
+   m_vertex_buffer->Unmap(vertex_data_size);
+   m_index_buffer->Unmap(index_data_size);
+ 
++  // An index of this batch is below its number of vertices, and OGLGfx::DrawIndexed() tells the driver so.
++  // With points and lines expanded in the vertex shader an index is the vertex's number times four plus
++  // the corner. (A utility draw is committed with the primitive type of the last GX batch, which can only
++  // make its limit four times too high.)
++  const bool expanded = g_ActiveConfig.UseVSForLinePointExpand() &&
++                        (m_current_primitive_type == PrimitiveType::Points ||
++                         m_current_primitive_type == PrimitiveType::Lines);
++  m_committed_index_limit = expanded ? num_vertices << 2 : num_vertices;
++
+   ADDSTAT(g_stats.this_frame.bytes_vertex_streamed, vertex_data_size);
+   ADDSTAT(g_stats.this_frame.bytes_index_streamed, index_data_size);
+ }
+diff --git a/Source/Core/VideoBackends/OGL/OGLVertexManager.h b/Source/Core/VideoBackends/OGL/OGLVertexManager.h
+index 14111693f4..9528d7a361 100644
+--- a/Source/Core/VideoBackends/OGL/OGLVertexManager.h
++++ b/Source/Core/VideoBackends/OGL/OGLVertexManager.h
+@@ -43,6 +43,9 @@ public:
+   GLuint GetVertexBufferHandle() const;
+   GLuint GetIndexBufferHandle() const;
+ 
++  // One above the highest index the batch committed last can hold; 0 when that is not known.
++  u32 GetCommittedIndexLimit() const { return m_committed_index_limit; }
++
+ protected:
+   void ResetBuffer(u32 vertex_stride) override;
+   void CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_indices, u32* out_base_vertex,
+@@ -55,5 +58,6 @@ private:
+   std::unique_ptr<StreamBuffer> m_index_buffer;
+   std::unique_ptr<StreamBuffer> m_texel_buffer;
+   std::array<GLuint, NUM_TEXEL_BUFFER_FORMATS> m_texel_buffer_views{};
++  u32 m_committed_index_limit = 0;
+ };
+ }  // namespace OGL

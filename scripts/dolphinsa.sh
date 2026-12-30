@@ -54,6 +54,12 @@ bitness="$(getconf LONG_BIT)"
 # Built with the same profile; on an RG52 Mini (2026-12-27), after a warm-up, 2 rounds against 9548f1e: the ND
 # Demo 50.1 / 49.3 fps against 50.1 / 49.2, Metroid Prime from boot 37.4 / 37.2 against 37.6 / 37.0, the
 # Soulcalibur II demo from boot 36.1 / 36.0 against 36.2 / 36.1, the same CPU; sound playing, no GPU faults.
+# OpenGL on the screen (2026-12-30, patches 015 and 016; for dArkOS's panfrost GPU mode, which sets it):
+# the backend's context comes from the system's SDL2 (pkg-config sdl2 at configure, libSDL2-2.0.so.0 at
+# run time; ENABLE_SDL below is Dolphin's SDL3 controller backend and stays off), and a draw names its
+# index range. In the panfrost mode (Mesa 26.3.3) the ND Demo runs at 25.5 fps on OpenGL against 16.4 on
+# PanVK, the Soulcalibur II demo at 25.7 against 24.9 with the GPU 45 % busy instead of 98 %. ARM's
+# driver on Vulkan is as before (the ND Demo 48.1). The profile below has no OpenGL run in it.
 TAG="53f2f92cea5b38fb5cc3308a9a1c13ad04842ecf"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super

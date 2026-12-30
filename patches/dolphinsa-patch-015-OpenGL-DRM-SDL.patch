@@ -1,0 +1,365 @@
+From: dArkOS RG52 Mini port
+Subject: nogui DRM: the OpenGL backend on the screen, its context from SDL2 (on 2609b-538)
+
+The drm platform (patch 006) hands the video backend a WindowSystemInfo of
+type DRM with no handles. Only the Vulkan backend knew what to do with it (a
+VK_KHR_display surface): GLContext::Create() had no class for that type, so
+"GFXBackend = OGL" could not start on the screen.
+
+GLContextEGLSDL takes the window and the main context from SDL2's KMSDRM
+driver, which the system already has for everything else that draws with GL
+here: it finds the connector, rotates the picture for the portrait panel (RGA)
+and follows the HDMI modes. Swap, the swap interval and MakeCurrent go through
+SDL. Shared contexts (the shader compiler threads) stay plain EGL ones: after
+SDL has made its context current the class reads the EGL display, context and
+config behind it and inherits GLContextEGL::CreateSharedContext(). The order
+of contexts is GLContextEGL's: desktop core 4.6-3.2 and compatibility 3.0
+where there is a libGL.so.1 for SDL to load (Mesa in the panfrost mode, which
+gives a 3.1 compatibility context), OpenGL ES 3 otherwise (the vendor driver)
+or with PreferGLES.
+
+SDL is told to leave the signals alone: Dolphin's own handlers stop the
+emulation. The SDL used is the system's SDL2, found by pkg-config; ENABLE_SDL
+(Dolphin's SDL3 controller backend) stays off.
+
+RG52 Mini, the panfrost mode (Mesa 26.3.3 on a Mali-G52), ND Demo: 18.3
+frames a second on OpenGL against 16.4 on PanVK, and 25.5 with patch 016.
+
+diff --git a/Source/Core/Common/CMakeLists.txt b/Source/Core/Common/CMakeLists.txt
+index 16b2a3aed2..6d8f0bfb35 100644
+--- a/Source/Core/Common/CMakeLists.txt
++++ b/Source/Core/Common/CMakeLists.txt
+@@ -309,6 +309,18 @@ if(ENABLE_EGL AND EGL_FOUND)
+   endif()
+   target_include_directories(common PRIVATE ${EGL_INCLUDE_DIRS})
+   target_link_libraries(common PUBLIC ${EGL_LIBRARIES})
++  if(ENABLE_DRM)
++    # OpenGL on the nogui frontend's "drm" platform: the window and its context from SDL2's
++    # KMSDRM driver (GL/GLInterface/EGLSDL.cpp). SDL2, whatever ENABLE_SDL says: that one is
++    # the controller backend, and SDL3.
++    pkg_check_modules(SDL2_KMSDRM REQUIRED sdl2)
++    target_sources(common PRIVATE
++      GL/GLInterface/EGLSDL.cpp
++      GL/GLInterface/EGLSDL.h
++    )
++    target_include_directories(common PRIVATE ${SDL2_KMSDRM_INCLUDE_DIRS})
++    target_link_libraries(common PUBLIC ${SDL2_KMSDRM_LINK_LIBRARIES})
++  endif()
+ endif()
+ 
+ if(WIN32)
+diff --git a/Source/Core/Common/GL/GLContext.cpp b/Source/Core/Common/GL/GLContext.cpp
+index eef689616e..95829a9a38 100644
+--- a/Source/Core/Common/GL/GLContext.cpp
++++ b/Source/Core/Common/GL/GLContext.cpp
+@@ -22,6 +22,9 @@
+ #if defined(ANDROID)
+ #include "Common/GL/GLInterface/EGLAndroid.h"
+ #endif
++#if HAVE_DRM
++#include "Common/GL/GLInterface/EGLSDL.h"
++#endif
+ #endif
+ 
+ const std::array<std::pair<int, int>, 9> GLContext::s_desktop_opengl_versions = {
+@@ -102,6 +105,10 @@ std::unique_ptr<GLContext> GLContext::Create(const WindowSystemInfo& wsi, bool s
+ #endif
+   if (wsi.type == WindowSystemType::Headless || wsi.type == WindowSystemType::FBDev)
+     context = std::make_unique<GLContextEGL>();
++#if HAVE_DRM
++  if (wsi.type == WindowSystemType::DRM)
++    context = std::make_unique<GLContextEGLSDL>();
++#endif
+ #endif
+ 
+   if (!context)
+diff --git a/Source/Core/Common/GL/GLInterface/EGLSDL.cpp b/Source/Core/Common/GL/GLInterface/EGLSDL.cpp
+new file mode 100644
+index 0000000000..f227c628f9
+--- /dev/null
++++ b/Source/Core/Common/GL/GLInterface/EGLSDL.cpp
+@@ -0,0 +1,233 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include "Common/GL/GLInterface/EGLSDL.h"
++
++#include <sstream>
++#include <string>
++
++#include <dlfcn.h>
++
++#define SDL_MAIN_HANDLED
++#include <SDL.h>
++
++#include "Common/Logging/Log.h"
++
++#ifndef EGL_CONTEXT_MAJOR_VERSION_KHR
++#define EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098
++#define EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB
++#define EGL_CONTEXT_FLAGS_KHR 0x30FC
++#define EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR 0x30FD
++#define EGL_CONTEXT_OPENGL_FORWARD_COMPATIBLE_BIT_KHR 0x00000002
++#define EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR 0x00000001
++#define EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR 0x00000002
++#endif
++
++GLContextEGLSDL::~GLContextEGLSDL()
++{
++  if (m_sdl_context)
++    SDL_GL_DeleteContext(m_sdl_context);
++  DestroyWindow();
++  if (m_video_initialized)
++    SDL_QuitSubSystem(SDL_INIT_VIDEO);
++
++  // SDL's, and gone with it: nothing is left for ~GLContextEGL
++  m_egl_surface = EGL_NO_SURFACE;
++  m_egl_context = EGL_NO_CONTEXT;
++  m_egl_display = EGL_NO_DISPLAY;
++}
++
++bool GLContextEGLSDL::IsHeadless() const
++{
++  return false;
++}
++
++void GLContextEGLSDL::DestroyWindow()
++{
++  if (m_window)
++    SDL_DestroyWindow(m_window);
++  m_window = nullptr;
++}
++
++bool GLContextEGLSDL::CreateContext(int profile, int major, int minor, int flags)
++{
++  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, profile);
++  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
++  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
++  SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, flags);
++
++  if (!m_window)
++  {
++    // SDL chooses the window's EGL config, and the GL library it loads, by the API asked for at
++    // this point: one window serves every version of that API, not the other API.
++    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
++    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
++    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
++    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
++    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
++    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
++
++    SDL_DisplayMode mode = {};
++    if (SDL_GetDesktopDisplayMode(0, &mode) != 0)
++    {
++      ERROR_LOG_FMT(VIDEO, "SDL_GetDesktopDisplayMode failed: {}", SDL_GetError());
++      return false;
++    }
++    m_window = SDL_CreateWindow("Dolphin", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
++                                mode.w, mode.h, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN_DESKTOP);
++    if (!m_window)
++    {
++      INFO_LOG_FMT(VIDEO, "SDL_CreateWindow failed: {}", SDL_GetError());
++      return false;
++    }
++  }
++
++  m_sdl_context = SDL_GL_CreateContext(m_window);
++  return m_sdl_context != nullptr;
++}
++
++bool GLContextEGLSDL::Initialize(const WindowSystemInfo& wsi, bool stereo, bool core)
++{
++  m_wsi = wsi;
++
++  // Dolphin has its own handlers: SIGINT and SIGTERM stop the emulation, SIGSEGV is fastmem's
++  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++  if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
++  {
++    ERROR_LOG_FMT(VIDEO, "SDL_InitSubSystem(SDL_INIT_VIDEO) failed: {}", SDL_GetError());
++    return false;
++  }
++  m_video_initialized = true;
++  SDL_ShowCursor(SDL_DISABLE);
++
++  // Desktop OpenGL first, as GLContextEGL has it, where there is one: SDL needs libGL for it,
++  // and a system with an OpenGL ES driver only has none.
++  bool desktop = false;
++  if (m_opengl_mode != Mode::OpenGLES)
++  {
++    if (void* libgl = dlopen("libGL.so.1", RTLD_LAZY))
++    {
++      dlclose(libgl);
++      desktop = true;
++    }
++  }
++
++  if (desktop)
++  {
++    if (core)
++    {
++      for (const auto& version : s_desktop_opengl_versions)
++      {
++        if (CreateContext(SDL_GL_CONTEXT_PROFILE_CORE, version.first, version.second,
++                          SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG))
++        {
++          m_attribs = {EGL_CONTEXT_MAJOR_VERSION_KHR,
++                       version.first,
++                       EGL_CONTEXT_MINOR_VERSION_KHR,
++                       version.second,
++                       EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
++                       EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR,
++                       EGL_CONTEXT_FLAGS_KHR,
++                       EGL_CONTEXT_OPENGL_FORWARD_COMPATIBLE_BIT_KHR,
++                       EGL_NONE};
++          break;
++        }
++        if (!m_window)
++          break;
++      }
++    }
++    if (!m_sdl_context && CreateContext(SDL_GL_CONTEXT_PROFILE_COMPATIBILITY, 3, 0, 0))
++    {
++      m_attribs = {EGL_CONTEXT_MAJOR_VERSION_KHR,
++                   3,
++                   EGL_CONTEXT_MINOR_VERSION_KHR,
++                   0,
++                   EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
++                   EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR,
++                   EGL_NONE};
++    }
++    if (m_sdl_context)
++      m_opengl_mode = Mode::OpenGL;
++    else
++      DestroyWindow();
++  }
++
++  if (!m_sdl_context)
++  {
++    if (CreateContext(SDL_GL_CONTEXT_PROFILE_ES, 3, 0, 0))
++    {
++      m_attribs = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
++      m_opengl_mode = Mode::OpenGLES;
++    }
++  }
++
++  if (!m_sdl_context)
++  {
++    ERROR_LOG_FMT(VIDEO, "No OpenGL context from SDL: {}", SDL_GetError());
++    return false;
++  }
++
++  int width = 0, height = 0;
++  SDL_GL_GetDrawableSize(m_window, &width, &height);
++  m_backbuffer_width = static_cast<u32>(width);
++  m_backbuffer_height = static_cast<u32>(height);
++
++  // What GLContextEGL::CreateSharedContext needs. SDL made the context current on this thread.
++  m_egl_display = eglGetCurrentDisplay();
++  m_egl_context = eglGetCurrentContext();
++  if (m_egl_display != EGL_NO_DISPLAY && m_egl_context != EGL_NO_CONTEXT)
++  {
++    EGLint config_id = 0, num_configs = 0;
++    if (eglQueryContext(m_egl_display, m_egl_context, EGL_CONFIG_ID, &config_id))
++    {
++      const EGLint config_attribs[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
++      m_can_share = eglChooseConfig(m_egl_display, config_attribs, &m_config, 1, &num_configs) &&
++                    num_configs == 1;
++    }
++
++    const char* extensions = eglQueryString(m_egl_display, EGL_EXTENSIONS);
++    std::istringstream buffer(extensions ? extensions : "");
++    std::string extension;
++    while (buffer >> extension)
++    {
++      if (extension == "EGL_KHR_surfaceless_context")
++        m_supports_surfaceless = true;
++    }
++  }
++  if (!m_can_share)
++    WARN_LOG_FMT(VIDEO, "SDL's OpenGL context is not an EGL one: no shared contexts");
++
++  INFO_LOG_FMT(VIDEO, "OpenGL{} context from SDL, {}x{}", IsGLES() ? " ES" : "", width, height);
++  return true;
++}
++
++std::unique_ptr<GLContext> GLContextEGLSDL::CreateSharedContext()
++{
++  if (!m_can_share)
++    return nullptr;
++  return GLContextEGL::CreateSharedContext();
++}
++
++bool GLContextEGLSDL::MakeCurrent()
++{
++  return SDL_GL_MakeCurrent(m_window, m_sdl_context) == 0;
++}
++
++bool GLContextEGLSDL::ClearCurrent()
++{
++  return SDL_GL_MakeCurrent(m_window, nullptr) == 0;
++}
++
++void GLContextEGLSDL::UpdateSurface(void* window_handle)
++{
++}
++
++void GLContextEGLSDL::Swap()
++{
++  SDL_GL_SwapWindow(m_window);
++}
++
++void GLContextEGLSDL::SwapInterval(int interval)
++{
++  SDL_GL_SetSwapInterval(interval);
++}
+diff --git a/Source/Core/Common/GL/GLInterface/EGLSDL.h b/Source/Core/Common/GL/GLInterface/EGLSDL.h
+new file mode 100644
+index 0000000000..63ea016739
+--- /dev/null
++++ b/Source/Core/Common/GL/GLInterface/EGLSDL.h
+@@ -0,0 +1,45 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#pragma once
++
++#include <memory>
++
++#include "Common/GL/GLInterface/EGL.h"
++
++struct SDL_Window;
++
++// OpenGL for the nogui frontend's "drm" platform (WindowSystemType::DRM): a screen with no window
++// system. The window and the main context come from SDL2's KMSDRM driver, which owns the mode set,
++// the page flips and whatever the device's SDL adds to them (rotation of a portrait panel, HDMI).
++// SDL's context is an EGL context, so the contexts shared with it (shader compiler threads) are
++// plain GLContextEGL ones, made from the display, config and context SDL chose.
++class GLContextEGLSDL final : public GLContextEGL
++{
++public:
++  ~GLContextEGLSDL() override;
++
++  bool IsHeadless() const override;
++
++  std::unique_ptr<GLContext> CreateSharedContext() override;
++
++  bool MakeCurrent() override;
++  bool ClearCurrent() override;
++
++  void UpdateSurface(void* window_handle) override;
++
++  void Swap() override;
++  void SwapInterval(int interval) override;
++
++protected:
++  bool Initialize(const WindowSystemInfo& wsi, bool stereo, bool core) override;
++
++private:
++  bool CreateContext(int profile, int major, int minor, int flags);
++  void DestroyWindow();
++
++  SDL_Window* m_window = nullptr;
++  void* m_sdl_context = nullptr;
++  bool m_video_initialized = false;
++  bool m_can_share = false;
++};
