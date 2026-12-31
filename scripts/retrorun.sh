@@ -19,8 +19,11 @@ bitness="$(getconf LONG_BIT)"
 # rotation kept out of save-state previews, a question before a resume. Its new Vulkan path is a build
 # option (VULKAN=1) this recipe does not set. Both patches apply (0002 with offsets). On an RG52 Mini
 # (2026-12-31), Dead or Alive 2 in flycast, one pair: 57.2 fps against 56.8 for 4eeeedd, the picture the
-# right way up on the panel. On HDMI the picture is turned by 90 degrees with either: the patch's turn is
-# the panel's (dArkOS docs/KNOWN-ISSUES.md).
+# right way up on the panel. On HDMI the picture was turned by 90 degrees with either, the turn of patch
+# 0002 being the panel's. Patch 0003 (2026-12-31): with a connected HDMI connector the RG52 Mini counts as a
+# device with a landscape scanout and the half turn is left out. On a TV, Dead or Alive 2, one pair: turned
+# with 9d9c220 as it was, upright with the patch, 58.8 fps against 58.5; on the panel 58.6 against 58.7, the
+# same picture (dArkOS docs/KNOWN-ISSUES.md, "retrorun on a TV").
 commit="9d9c2204944407cb19d7078b03444810eec3b8f1"
 
 	# Retrorun build
