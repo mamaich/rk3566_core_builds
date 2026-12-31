@@ -149,6 +149,8 @@ bitness="$(getconf LONG_BIT)"
 # starts, after the environment variables, which still decide for tests. Checked on the console: Super Mario 3D
 # Land and Castlevania at 60 fps on the defaults; Disabled and Ubershader at 60, no GPU thread. Not their 0121
 # (motion axes; no motion sensor here) or 0201-0203 (the standalone Qt build).
+# 078 (2027-01-01, for 1.17): every core compiles pipelines while the disk shader cache loads and the game waits, two
+# threads in the game as before. Castlevania with the driver's cache empty: the preload 46 s against 58 (Arm's driver).
 TAG="2127.1.1"
 NANO="8d68e5ecaab"
 # Profile for clang's profile-guided optimisation: Super Mario 3D Land played

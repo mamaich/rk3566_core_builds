@@ -1,0 +1,184 @@
+dArkOS: every core compiles while the disk shader cache loads, two threads in the game
+
+The pipeline and shader workers are two threads (GammaOS: with four, a cold cache ran the game at
+25-35 fps, with two at 38-51). They were two as well while ShaderDiskCache::Init compiles the cached
+pipelines and the game waits for it, and Arm's driver has one compiler thread of its own: some two of
+the four cores were busy. The workers now have spare threads that take work only between the start and
+the end of Init, so the load uses every core and the game runs with two as before, also when the
+preload is skipped or stopped with work left. The load's count:
+persist_gammaos_azahar_nano_pipe_workers_load (default the core count, never under pipe_workers).
+
+Measured on the RG52 Mini by the libmali session, 2027-01-01 (Castlevania: Lords of Shadow - Mirror of
+Fate, 612 pipelines, Arm's driver with its cache empty, the runs interleaved): the preload 57.7 and
+59.3 s without this patch, 45.6 and 46.7 with it. After it the spare threads used no CPU in 12 s of the
+game (no new pipelines in that time, so the limit of two was not tried under load there; a test of the
+pool on a PC, with the thread and address sanitizers, was). The first 300 frames after the load ran at
+30.4 and 31.7 fps against 35.0 and 32.0, the chip at 78-81 degrees in every run; the next 300 at 45.0
+and 44.4 against 42.3 and 41.0. It counts only where the driver has to compile: a first start, a new
+driver or a new Azahar. Not measured: a start with the driver's cache filled, malisx2.
+
+diff -ruN a/src/common/thread_worker.h b/src/common/thread_worker.h
+--- a/src/common/thread_worker.h	2026-12-27 17:14:25.654527858 +0300
++++ b/src/common/thread_worker.h	2027-01-01 01:17:16.263259451 +0300
+@@ -53,9 +53,10 @@
+         std::conditional_t<with_state, std::function<StateType(std::size_t)>, DummyCallable>;
+ 
+ public:
++    /// num_spare: threads beyond num_workers, which take work only while SetActiveWorkers lets them.
+     explicit StatefulThreadWorker(std::size_t num_workers, std::string_view name,
+-                                  StateMaker func = {})
+-        : workers_queued{num_workers}, thread_name{name},
++                                  StateMaker func = {}, std::size_t num_spare = 0)
++        : workers_queued{num_workers + num_spare}, active_workers{num_workers}, thread_name{name},
+           compile_worker{name.find("ipeline") != std::string_view::npos ||
+                          name.find("Shader") != std::string_view::npos} {
+         const auto lambda = [this, func](std::stop_token stop_token, std::size_t index) {
+@@ -90,8 +91,9 @@
+                         if (requests.empty()) {
+                             wait_condition.notify_all();
+                         }
+-                        Common::CondvarWait(condition, lock, stop_token,
+-                                            [this] { return !requests.empty(); });
++                        Common::CondvarWait(condition, lock, stop_token, [this, index] {
++                            return index < active_workers && !requests.empty();
++                        });
+                         if (stop_token.stop_requested()) {
+                             break;
+                         }
+@@ -117,8 +119,8 @@
+             ++workers_stopped;
+             wait_condition.notify_all();
+         };
+-        threads.reserve(num_workers);
+-        for (std::size_t i = 0; i < num_workers; ++i) {
++        threads.reserve(workers_queued);
++        for (std::size_t i = 0; i < workers_queued; ++i) {
+             threads.emplace_back(lambda, i);
+         }
+     }
+@@ -130,15 +132,22 @@
+     StatefulThreadWorker(StatefulThreadWorker&&) = delete;
+ 
+     void QueueWork(Task work) {
++        bool spare_waiting;
+         {
+             std::unique_lock lock{queue_mutex};
++            spare_waiting = active_workers < workers_queued;
+             requests.emplace_back(std::move(work));
+             ++work_scheduled;
+             if (compile_worker) {
+                 g_compile_jobs.fetch_add(1, std::memory_order_relaxed);
+             }
+         }
+-        condition.notify_one();
++        // dArkOS (078): one notification could go to a spare thread, which would leave the work.
++        if (spare_waiting) {
++            condition.notify_all();
++        } else {
++            condition.notify_one();
++        }
+     }
+ 
+     void WaitForRequests(std::stop_token stop_token = {}) {
+@@ -166,6 +175,16 @@
+         newest_first = value;
+     }
+ 
++    /// dArkOS (078): how many of the threads take work from now on, the spare ones included. A thread
++    /// over the number finishes the job it has.
++    void SetActiveWorkers(std::size_t count) {
++        {
++            std::unique_lock lock{queue_mutex};
++            active_workers = count;
++        }
++        condition.notify_all();
++    }
++
+     const std::size_t NumWorkers() const noexcept {
+         return threads.size();
+     }
+@@ -180,6 +199,7 @@
+     std::atomic<std::size_t> work_done{};
+     std::atomic<std::size_t> workers_stopped{};
+     std::atomic<std::size_t> workers_queued{};
++    std::size_t active_workers{}; // under queue_mutex
+     std::string_view thread_name;
+     bool compile_worker = false;
+     std::vector<std::jthread> threads;
+diff -ruN a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp	2026-12-27 17:14:25.670529462 +0300
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp	2027-01-01 01:17:16.263259451 +0300
+@@ -121,9 +121,20 @@
+           // emulation threads a cold shader cache ran the game at 25-35 fps, with 2 at 38-51.
+           return n > 0 ? static_cast<u32>(n) : 2U;
+       }()},
+-      pipeline_workers{num_worker_threads, "Pipeline workers"},
++      num_load_threads{[this] {
++          // dArkOS (078): the worker count while the disk shader cache loads and the game waits:
++          // every core (persist.gammaos.azahar_nano.pipe_workers_load overrides it).
++          char v[PROP_VALUE_MAX] = {};
++          __system_property_get("persist.gammaos.azahar_nano.pipe_workers_load", v);
++          const int n = atoi(v);
++          return std::max<std::size_t>(n > 0 ? n : std::thread::hardware_concurrency(),
++                                       num_worker_threads);
++      }()},
++      pipeline_workers{num_worker_threads, "Pipeline workers", {},
++                       num_load_threads - num_worker_threads},
+       fast_pipeline_workers{2, "Fast pipelines"},
+-      shader_workers{num_worker_threads, "Shader workers"},
++      shader_workers{num_worker_threads, "Shader workers", {},
++                     num_load_threads - num_worker_threads},
+       descriptor_heaps{
+           DescriptorHeap{instance, scheduler.GetMasterSemaphore(), BUFFER_BINDINGS, 32},
+           DescriptorHeap{instance, scheduler.GetMasterSemaphore(), TEXTURE_BINDINGS<1>},
+@@ -212,6 +223,12 @@
+     PersistDiskCache();
+ }
+ 
++void PipelineCache::SetLoadWorkers(bool loading) {
++    const std::size_t count = loading ? num_load_threads : num_worker_threads;
++    pipeline_workers.SetActiveWorkers(count);
++    shader_workers.SetActiveWorkers(count);
++}
++
+ void PipelineCache::PersistDiskCache() {
+     pipeline_workers.WaitForRequests();
+     fast_pipeline_workers.WaitForRequests();
+diff -ruN a/src/video_core/renderer_vulkan/vk_pipeline_cache.h b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.h	2026-12-27 17:14:25.670529462 +0300
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.h	2027-01-01 01:17:16.263259451 +0300
+@@ -235,7 +235,12 @@
+     std::atomic_bool driver_cache_save_pending{false};
+     std::mutex driver_cache_save_mutex;
+     vk::UniquePipelineLayout pipeline_layout;
++    /// dArkOS (078): all cores for the compile workers while the game waits for the disk shader
++    /// cache, and the in-game count again after it.
++    void SetLoadWorkers(bool loading);
++
+     std::size_t num_worker_threads;
++    std::size_t num_load_threads;
+     Common::ThreadWorker pipeline_workers;
+     Common::ThreadWorker fast_pipeline_workers;
+     Common::ThreadWorker shader_workers;
+diff -ruN a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+--- a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp	2026-12-27 17:14:25.790541491 +0300
++++ b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp	2027-01-01 01:17:16.263259451 +0300
+@@ -72,6 +72,18 @@
+     if (!Settings::values.use_disk_shader_cache)
+         return;
+ 
++    // dArkOS (078): the game does not run until this returns, so the compile workers take every
++    // core; what is still queued then (a skipped preload) goes on with the in-game count.
++    struct LoadWorkers {
++        PipelineCache& cache;
++        explicit LoadWorkers(PipelineCache& cache_) : cache{cache_} {
++            cache.SetLoadWorkers(true);
++        }
++        ~LoadWorkers() {
++            cache.SetLoadWorkers(false);
++        }
++    } load_workers{parent};
++
+     auto new_callback = MakeThrottledCallback(callback);
+ 
+     if (!stop_loading && !InitVSCache(stop_loading, new_callback)) {
