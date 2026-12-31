@@ -1,0 +1,99 @@
+diff --git a/src/globals.cpp b/src/globals.cpp
+index 77a5187..e88aded 100755
+--- a/src/globals.cpp
++++ b/src/globals.cpp
+@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
+ along with this program; if not, write to the Free Software
+ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
++#include <glob.h>
+ #include "globals.h"
+ #include <cstring>
+ #include <strings.h>
+@@ -422,6 +423,37 @@ bool isRG52Mini()
+ {
+     return checkDeviceName("RG52MINI");
+ }
++// With a TV on its HDMI port the RG52 Mini scans out landscape (the kernel turns
++// the panel off): nothing of the panel's quarter turn applies then. The port is
++// looked at once: dArkOS ends the game when the cable goes in or comes out.
++static bool hdmiConnected()
++{
++    static int connected = -1;
++    if (connected < 0)
++    {
++        connected = 0;
++        glob_t g;
++        if (glob("/sys/class/drm/card*-HDMI-A-*/status", 0, NULL, &g) == 0)
++        {
++            for (size_t i = 0; i < g.gl_pathc && !connected; i++)
++            {
++                char status[16] = {0};
++                FILE *f = fopen(g.gl_pathv[i], "r");
++                if (!f)
++                    continue;
++                if (fgets(status, sizeof(status), f) && strncmp(status, "connected", 9) == 0)
++                    connected = 1;
++                fclose(f);
++            }
++            globfree(&g);
++        }
++    }
++    return connected == 1;
++}
++bool isRG52MiniOnTV()
++{
++    return isRG52Mini() && hdmiConnected();
++}
+ bool isRG351V()
+ {
+     return checkDeviceName("RG351V");
+@@ -481,7 +513,8 @@ bool videoMultithreadRequested()
+ #endif
+ }
+ bool hasDeviceRotatedScreen(){
+-   return isRG351V() || isRG351MP() || isRK3566Device();
++   // the RG52 Mini on a TV: a landscape scanout, as these devices' panels
++   return isRG351V() || isRG351MP() || isRK3566Device() || isRG52MiniOnTV();
+ }
+ bool wideScreenNotRotated(){
+     return  isRG503();
+diff --git a/src/globals.h b/src/globals.h
+index 3db033d..3928843 100755
+--- a/src/globals.h
++++ b/src/globals.h
+@@ -198,6 +198,7 @@ const char* getDeviceName() noexcept ;
+ bool isRG351M();
+ bool isRG351P();
+ bool isRG52Mini();
++bool isRG52MiniOnTV();
+ bool isRG351V();
+ bool isRG351MP();
+ bool isRG552();
+diff --git a/src/video/video-helper.cpp b/src/video/video-helper.cpp
+index 2e73f0c..b9462ab 100755
+--- a/src/video/video-helper.cpp
++++ b/src/video/video-helper.cpp
+@@ -1562,6 +1562,8 @@ void checkPaused()
+ 
+ // The RG52 Mini takes the RG351P's choices turned half a turn, in the
+ // presenter and in the blits (screenshots, on-screen messages) alike.
++// On a TV (HDMI) it is a device with a landscape scanout instead
++// (hasDeviceRotatedScreen), and nothing is turned.
+ static rr_rotation_t rotate180(rr_rotation_t r)
+ {
+     return static_cast<rr_rotation_t>((static_cast<int>(r) + 2) % 4);
+@@ -1570,11 +1572,11 @@ static rr_rotation_t rotate180(rr_rotation_t r)
+ rr_rotation_t getBlitRotation()
+ {
+     rr_rotation_t r = getBlitRotationBase();
+-    return isRG52Mini() ? rotate180(r) : r;
++    return (isRG52Mini() && !isRG52MiniOnTV()) ? rotate180(r) : r;
+ }
+ 
+ rr_rotation_t getRotation()
+ {
+     rr_rotation_t r = getRotationBase();
+-    return isRG52Mini() ? rotate180(r) : r;
++    return (isRG52Mini() && !isRG52MiniOnTV()) ? rotate180(r) : r;
+ }

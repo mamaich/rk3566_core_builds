@@ -11,31 +11,43 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-# patch 009 (2026-12-17, for 1.14): EasyCast 0.3.2's fast-forward of the Dreamcast SDK's wait loops
-# in the arm64 dynarec; the same fps, the SH4 thread at 69% of a core instead of 83% in Crazy Taxi's
-# attract mode and 26% instead of 48% on its title screen (FLYCAST_IDLE_SKIP=0 turns it off).
-# patch 010 (2026-12-18, for 1.14): EasyCast 0.3.3's SH4 recompiler side (SH4 registers kept in host
-# registers, a 4 GiB window over guest RAM, FIPR/FTRV in the JIT, cached MMU pages); the same fps,
-# the four cores 22% instead of 30% in Hyper Final Fight 3 and 29% instead of 33% in Crazy Taxi;
-# a game's first picture comes about 4 s later.
-# patch 011 (2026-12-26, for 1.15): upstream's 7db29cc2f (dev, 2026-09-03), framebuffer writes by the
-# CPU watched at the last two framebuffer addresses, a write counted only when it changes the pixel;
-# Resident Evil 2's (WinCE) "press A to apply the display mode" screen was black on v2.7, so the
-# game went black for good when that screen timed out. v2.7's save-state format is kept.
-# patch 012 (2026-12-26, for 1.15): ours, Full MMU (WinCE games): the recompiler's address table is
-# flushed by clearing only the entries filled since the last flush, not with memset (32 KiB on each
-# address space change, ~2800 a frame); Resident Evil 2's "load game" screen 21 fps instead of 14
-# (FLYCAST_LUT_DIRTY=0 turns it off).
-# patch 013 (2026-12-26, for 1.15): upstream's 09efa700 (dev, 2026-12-20, EasyCast's #2680): the
-# Vulkan texture uploads' command pool keeps its allocations from frame to frame.
-# patch 014 (2026-12-27, for 1.15): upstream's #2706 (merged 2026-12-26), its common part: when Full MMU
-# turns on during a game (a TLB mapping after MMUCR.AT, KallistiOS homebrew such as the Dreamcast port of
-# Super Mario 64), the code compiled before is thrown away, as on the MMUCR write; it ran on untranslated.
+# v2.7 with two sets of patches (for 1.17, from the upstream check of 2026-12-30):
+# 001-010: christianhaitian's set of 2026-12-27 (rk3566_core_builds 5b65abe, jokubasver's work): the host's
+# SDL, an ALSA writer thread with a time stretch (SoundTouch), AICA on a thread of its own, guest memory
+# read and written directly by the recompiled code, SH4 registers kept in fixed host registers, the wait
+# loops of Windows CE games, on-chip RAM, Vulkan's depth and sorting, OpenGL's draws and presenter. Their
+# 011 (other defaults, and the settings in a file of its own, emu-v2.7.cfg) is not taken: this image has
+# one Flycast, and its settings and defaults stay.
+# 020-027: ours that are not in that set, as up to 1.16 under the numbers 003, 005-008, 011, 013, 014:
+# the SDL controller fix, the Atomiswave BIOS of 64 KiB, the ARM7 recompiler's V flag, render-to-texture
+# tile clipping and its Vulkan layout, upstream's 7db29cc2f (framebuffer writes by the CPU: Resident
+# Evil 2 for Windows CE was black), upstream's 09efa700 (the Vulkan texture uploads' command pool),
+# upstream's #2706 (code compiled before Full MMU turned on is thrown away).
+# Gone, being in 001-010 in a newer form: EasyCast's idle skip (009) and recompiler side (010) of 1.14,
+# and our address table flush (012) of 1.15.
+# Built with clang, ThinLTO and their profile (pgo/flycast-v2.7.profdata.xz, made on an RK3566 from
+# the 001-011 source; functions our 020-027 change are compiled without it), for the Cortex-A53.
+# On an RG52 Mini (2026-12-30/31), against 1.16's build, one pair each, as EmulationStation starts
+# the game: Crazy Taxi and Dead or Alive 2 at the same frame rate; Resident Evil 2 (Windows CE) 59.9
+# fps against 60.0 with the emulation thread at 28% of a core instead of 87%; an Atomiswave game (Knights
+# of Valour) 54.3 fps against 43.8 while it loads; picture and sound in each, no crash. No patch
+# touches the save-state code. Not tried: a save state of 1.16 loaded in it, the new sound path by ear.
 TAG="v2.7"
+SOUNDTOUCH="b281fda49645c158c2085e1f2e0c3b82c84379ac"
 
 	# flycastsa build
 	if [[ "$var" == "flycastsa" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
 	 cd $cur_wd
+	  # clang reads the profile (llvm-profdata 19 made it; Debian trixie's clang is 19); lld links
+	  # its ThinLTO, llvm-ar archives the bitcode objects
+	  if ! dpkg -s clang lld llvm &>/dev/null; then
+		apt-get -y update && apt-get -y install clang lld llvm
+		if [[ $? != "0" ]]; then
+		  echo " "
+		  echo "Could not install clang, lld and llvm.  Stopping here."
+		  exit 1
+		fi
+	  fi
 	  if [ ! -d "flycast/" ]; then
 		git clone https://github.com/flyinghead/flycast.git
 		if [[ $? != "0" ]]; then
@@ -50,10 +62,19 @@ TAG="v2.7"
 	 git checkout ${TAG}
 	 # 2.7's DreamPicoPort-API and tinygettext have submodules of their own
 	 git submodule update --init --recursive
-	 sed -i 's/\-O[23]/-Ofast/' CMakeLists.txt
-	 
+	 # patch 001's ALSA backend stretches the sound with SoundTouch
+	 if [ ! -d "core/deps/soundtouch" ]; then
+	   git clone -q https://github.com/stenzek/soundtouch.git core/deps/soundtouch &&
+	   git -C core/deps/soundtouch checkout -q ${SOUNDTOUCH}
+	   if [[ $? != "0" ]]; then
+	     echo " "
+	     echo "There was an error while cloning SoundTouch for flycast standalone.  Stopping here."
+	     exit 1
+	   fi
+	 fi
+
 	 flycastsa_patches=$(find *.patch)
-	 
+
 	 if [[ ! -z "$flycastsa_patches" ]]; then
 	  for patching in flycastsa-patch*
 	  do
@@ -63,54 +84,61 @@ TAG="v2.7"
 			echo "There was an error while applying $patching.  Stopping here."
 			exit 1
 		   fi
-		   rm "$patching" 
+		   rm "$patching"
 	  done
 	 fi
 
-      if [[ "$0" != *"builds-alt"* ]]; then
-        update-alternatives --set gcc "/usr/local/bin/aarch64-linux-gnu-gcc-13"
-        update-alternatives --set g++ "/usr/local/bin/aarch64-linux-gnu-g++-13"
-        export CPLUS_INCLUDE_PATH=/usr/include/c++/13:/usr/include/c++/13/backward:/usr/local/include/c++/13/aarch64-linux-gnu
-      fi
+	  xz -dc "${cur_wd}/pgo/flycast-${TAG}.profdata.xz" > "${cur_wd}/flycast/flycast.profdata"
+	  if [[ $? != "0" ]]; then
+	    echo " "
+	    echo "The profile pgo/flycast-${TAG}.profdata.xz could not be unpacked.  Stopping here."
+	    exit 1
+	  fi
 
 	  cd ..
 	  mkdir flycast-build
 	  cd flycast-build
 
-	  export CXXFLAGS="${CXXFLAGS} -Wno-error=array-bounds"
+	  # CLANG_CC/CLANG_CXX: dArkOS's image build hands in the amd64 build of this clang, mounted
+	  # into its arm64 chroot, which runs without qemu (its xtool.sh); the same compiler, so the
+	  # same binary. -fuse-ld=lld is in the compile flags too (CMake's checks link with those).
+	  cc=${CLANG_CC:-/usr/bin/clang}; cxx=${CLANG_CXX:-/usr/bin/clang++}; llvm_bin=$(dirname $cc)
+	  fflags="-O3 -DNDEBUG -march=armv8-a+crc -mtune=cortex-a53 -mno-outline-atomics -fno-plt -fno-strict-aliasing -flto=thin -fuse-ld=lld -Wno-unused-command-line-argument"
+	  fflags+=" -fprofile-use=${cur_wd}/flycast/flycast.profdata -mllvm -static-func-full-module-prefix=false"
+	  fflags+=" -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin"
 	  cmake -S ../flycast \
 	    -DCMAKE_RULE_MESSAGES=OFF \
 	    -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
 	    -DCMAKE_BUILD_TYPE="Release" \
-	    -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -march=armv8-a+crc -mtune=cortex-a53" \
-	    -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -march=armv8-a+crc -mtune=cortex-a53" \
+	    -DCMAKE_C_COMPILER=$cc -DCMAKE_CXX_COMPILER=$cxx \
+	    -DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu \
+	    -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
+	    -DCMAKE_AR=$llvm_bin/llvm-ar -DCMAKE_RANLIB=$llvm_bin/llvm-ranlib \
+	    -DCMAKE_C_COMPILER_AR=$llvm_bin/llvm-ar -DCMAKE_CXX_COMPILER_AR=$llvm_bin/llvm-ar \
+	    -DCMAKE_C_COMPILER_RANLIB=$llvm_bin/llvm-ranlib -DCMAKE_CXX_COMPILER_RANLIB=$llvm_bin/llvm-ranlib \
+	    -DCMAKE_C_FLAGS_RELEASE="$fflags" \
+	    -DCMAKE_CXX_FLAGS_RELEASE="$fflags" \
+	    -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
+	    -DARCHITECTURE=arm64 \
 	    -DWITH_SYSTEM_ZLIB=ON \
+	    -DUSE_HOST_LIBZIP=ON \
 	    -DUSE_PULSEAUDIO=OFF \
 	    -DUSE_OPENMP=ON \
 	    -DUSE_VULKAN=ON \
 	    -DUSE_HOST_SDL=ON \
+	    -DUSE_GLES2=OFF \
+	    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 	    -DUSE_GLES=ON -B .
-	  
+
 	  make -j$(nproc)
 
 	  if [[ $? != "0" ]]; then
-        if [[ "$0" != *"builds-alt"* ]]; then
-		  update-alternatives --set gcc "/usr/bin/gcc-8"
-		  update-alternatives --set g++ "/usr/bin/g++-8"
-		  unset CPLUS_INCLUDE_PATH
-	    fi
 		echo " "
 		echo "There was an error while building the newest flycast standalone emulator.  Stopping here."
 		exit 1
 	  fi
 
-      if [[ "$0" != *"builds-alt"* ]]; then
-	    update-alternatives --set gcc "/usr/bin/gcc-8"
-	    update-alternatives --set g++ "/usr/bin/g++-8"
-	    unset CPLUS_INCLUDE_PATH
-      fi
-
-	  strip flycast
+	  $llvm_bin/llvm-strip flycast || strip flycast
 
 	  if [ ! -d "../flycastsa-$(getconf LONG_BIT)/" ]; then
 		mkdir -v ../flycastsa-$(getconf LONG_BIT)
