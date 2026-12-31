@@ -31,7 +31,13 @@ bitness="$(getconf LONG_BIT)"
 # the game: Crazy Taxi and Dead or Alive 2 at the same frame rate; Resident Evil 2 (Windows CE) 59.9
 # fps against 60.0 with the emulation thread at 28% of a core instead of 87%; an Atomiswave game (Knights
 # of Valour) 54.3 fps against 43.8 while it loads; picture and sound in each, no crash. No patch
-# touches the save-state code. Not tried: a save state of 1.16 loaded in it, the new sound path by ear.
+# touches the save-state code, and a save state made by 1.16's build loads (2026-12-31, Dead or Alive 2:
+# "Loaded state ver 854", 60 fps from the first second).
+# The set's ALSA writer is not what plays the sound in dArkOS: emu.cfg says "backend = auto" (upstream
+# dArkOS's too), and Flycast's auto takes SDL2 when it is built in. Chosen by hand ("backend = alsa") the
+# writer holds its tempo near 0.97 and the game runs that much slower on an RG52 Mini (Dead or Alive 2 at
+# 57.9 fps against 59.9, Knights of Valour at 56.5 against 58.3; "ALSA: average tempo ..., underruns ..."
+# in the journal every five seconds): not a default to change as it is.
 TAG="v2.7"
 SOUNDTOUCH="b281fda49645c158c2085e1f2e0c3b82c84379ac"
 
