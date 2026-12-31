@@ -19,7 +19,10 @@ bitness="$(getconf LONG_BIT)"
 # bitmaps) and the image does not have: built here from its release with no external image libraries
 # (BMP and the rest built in, PNG and JPEG by stb) and kept private to sa2 in /opt/applewin/lib, found
 # through its RUNPATH. No patch of ours is needed at this commit. A newer commit is a deliberate update.
-commit="27fb3fb1c4b39a6ed8e68b940963d409d98bb4b8"
+# master of 2026-12-30 (4271373), 6 commits after 27fb3fb (the upstream check of 2026-12-30): AppleWin's
+# SSI263 speech chip made faster, a missing header. On an RG52 Mini (2026-12-31), the DOS 3.3 master disk
+# as ES starts it, one pair: 60 fps with either, the same picture, sa2 at 33 % of a core against 48 %.
+commit="42713738186d9f87bba8297bdfa9a664358e1601"
 SDL_IMAGE_TAG="release-3.4.10"
 
 	# applewin standalone package

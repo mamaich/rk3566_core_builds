@@ -23,7 +23,11 @@ bitness="$(getconf LONG_BIT)"
 # canvas and its procedural controls, widgets, media playback, cloud sync, recording, C89 builds. Every
 # patch applies with offsets; GBA, SNES, Mega Drive, FBNeo, PS1 and GBC at 60 fps on the console, the same
 # CPU and pictures as 38436c2.
-commit="623e255283fcf9b6b1432cebf984abb5ae776d14"
+# master of 2026-12-30 (bb2f258), 356 commits after 623e255 (the upstream check of 2026-12-30): Ozone's
+# home shortcuts, the overlay editor, the runtime log kept when its file is damaged, MIDI, translations.
+# Every patch applies. On an RG52 Mini (2026-12-31), one pair each against 623e255: GBA (mgba_rumble)
+# 60.0 fps against 59.9, PS1 (duckstation) 59.8 against 60.0, the same CPU and pictures.
+commit="bb2f258bccd90abefce67cd29fc49541095f8623"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

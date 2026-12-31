@@ -13,7 +13,15 @@ cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
 # 3.2.5 and one after (4eeeedd, 2026-11-05): OSD themes, native GO2 CRT/scanline/aspect fixes,
 # faster software scanline uploads, Flycast LE profiles, SDL controls and loading screen fixed
-commit="4eeeeddcbecdffcee20f16be2fa26bd8eb72cada"
+# 3.2.6 and one after (9d9c220, 2026-12-30), 13 commits after 4eeeedd (the upstream check of 2026-12-30):
+# threaded N64 input and a clean native shutdown, DOSBox Pure's options and audio start, GO2 portrait
+# viewports and MAME's internal rotation, ARM64 SIMD registers kept across a core's frame call, the panel's
+# rotation kept out of save-state previews, a question before a resume. Its new Vulkan path is a build
+# option (VULKAN=1) this recipe does not set. Both patches apply (0002 with offsets). On an RG52 Mini
+# (2026-12-31), Dead or Alive 2 in flycast, one pair: 57.2 fps against 56.8 for 4eeeedd, the picture the
+# right way up on the panel. On HDMI the picture is turned by 90 degrees with either: the patch's turn is
+# the panel's (dArkOS docs/KNOWN-ISSUES.md).
+commit="9d9c2204944407cb19d7078b03444810eec3b8f1"
 
 	# Retrorun build
 	if [[ "$var" == "retrorun" ]]; then

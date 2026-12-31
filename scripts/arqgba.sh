@@ -44,7 +44,13 @@ bitness="$(getconf LONG_BIT)"
 # v2.6.1 (06ce1ec, 2026-12-25), 5 commits after a4156f5 (the upstream check of 2026-12-26, owner: take the
 # light ones): Arqulators ff0bf48 (Game Boy mid-line writes land where the hardware puts them), the row
 # tables of an affine sprite aligned for 32-bit ARM (a crash with clang there).
-commit="06ce1ec11cfb9dccd05b7ca287f622b181f3310a"
+# main of 2026-12-30 (bc4a0da: v2.7 and four after), 33 commits after 06ce1ec (the upstream check of
+# 2026-12-30, owner: by the usual rule): a load of a state drops only the code compiled from the RAM words
+# it changes, the sound already handed to the frontend is left out of a state, an MBC2's packed save is
+# read, a game's saves stay in the folder it loaded with, mosaic in a window, long cheat lists, link and
+# netplay fixes, Arqulators' Game Boy timing after Gambatte's tests. On an RG52 Mini (2026-12-31), Apotris,
+# one pair: 59.8 fps against 59.7 for 06ce1ec, the same CPU.
+commit="bc4a0da67150a4aa754f5374ab4bba558a369e32"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

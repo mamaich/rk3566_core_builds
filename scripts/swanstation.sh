@@ -21,7 +21,10 @@ bitness="$(getconf LONG_BIT)"
 # main of 2026-12-27 (23910d4), 26 commits after 2f1c400 (the upstream check of 2026-12-27): GPU fixes
 # (palettes, poly-lines, sprites at odd texels, interlaced fields, the dot clock), the hardware renderers
 # (texels and blending at 1x, VRAM over a change of resolution), LibCrypt discs without an SBI file.
-commit="23910d47beb586463339c7504ac486fb4c7cfbd7"
+# main of 2026-12-27 (b3ba834), 3 commits after 23910d4 (the upstream check of 2026-12-30): the SPU's
+# voices, envelopes and sweeps as on a console, timer interrupts at a target that is moved. On an RG52 Mini
+# (2026-12-31), Hover Racing, one pair: 49.9 fps against 50.1 for 23910d4 (a 50 Hz game), the same CPU.
+commit="b3ba8349cb284da25ee05404818bfc533711fa47"
 # The RK3566 rumble patch (the motor's duty cycle written to /sys/class/pwm/pwmchip0 or 1) is gone:
 # it no longer applied, and on the RG52 Mini those PWMs are the fan and the backlight, held by the
 # kernel and not exported, so it never wrote anything; the pad rumbles through RetroArch's rumble
