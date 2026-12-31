@@ -60,7 +60,13 @@ bitness="$(getconf LONG_BIT)"
 # index range. In the panfrost mode (Mesa 26.3.3) the ND Demo runs at 25.5 fps on OpenGL against 16.4 on
 # PanVK, the Soulcalibur II demo at 25.7 against 24.9 with the GPU 45 % busy instead of 98 %. ARM's
 # driver on Vulkan is as before (the ND Demo 48.1). The profile below has no OpenGL run in it.
-TAG="53f2f92cea5b38fb5cc3308a9a1c13ad04842ecf"
+# master of 2026-12-29 (eb28281, 15 commits after 53f2f92; the upstream check of 2026-12-30, for 1.17): DSP
+# LLE clean-ups, the broadband adapter's netmask, a libusb include, a CPU feature of Apple's: nothing for
+# this console, and none of the files our patches touch. Savestates are version 195 (194 at 53f2f92): those
+# of 1.15 and 1.16 do not load (the owner, 2026-12-31: take it, and say so in the README). Built with the
+# same profile (2026-12-30); on an RG52 Mini, 2 rounds against 53f2f92: the ND Demo 46.7 / 46.7 fps against
+# 47.6 / 46.1.
+TAG="eb282819b2cf1a1fe8dcfa58a36354a777b3c0d0"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)
