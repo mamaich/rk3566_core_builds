@@ -22,7 +22,10 @@ bitness="$(getconf LONG_BIT)"
 # master of 2026-12-30 (4271373), 6 commits after 27fb3fb (the upstream check of 2026-12-30): AppleWin's
 # SSI263 speech chip made faster, a missing header. On an RG52 Mini (2026-12-31), the DOS 3.3 master disk
 # as ES starts it, one pair: 60 fps with either, the same picture, sa2 at 33 % of a core against 48 %.
-commit="42713738186d9f87bba8297bdfa9a664358e1601"
+# master of 2027-01-01 (2f7570f), 17 commits after 4271373 (the upstream check of 2027-01-01, the owner:
+# take them in 1.17): AppleWin 1.33's Appletini card for slot 7, a save state named by the disk in the
+# drive, the auxiliary slot's banks in an old state, compiler fixes.
+commit="2f7570f1f27945386c33d4dbdc3bfbf4dabef403"
 SDL_IMAGE_TAG="release-3.4.10"
 
 	# applewin standalone package

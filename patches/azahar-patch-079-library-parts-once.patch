@@ -1,0 +1,335 @@
+dArkOS: with pipeline libraries a shader part is compiled once while the disk shader cache loads
+
+With VK_EXT_graphics_pipeline_library a pipeline is linked from parts kept in a table
+(GraphicsPipeline::LinkFromLibraries). A worker looked a part up, let the lock go and compiled it, so
+workers that wanted the same part at the same time each compiled it: with four of them (078) 416
+fragment shader compilations in Castlevania where some 217 were needed. Found by the libmali session.
+
+- A part is in the table from the moment a worker starts on it, and the others wait for that one. A
+  part the driver refuses stays there as refused: its pipelines are built whole, without asking again.
+- The preload queues one pipeline for every fragment shader part first, the rest after them.
+  Pipelines that share a part often follow each other in the cache file, so that the workers would
+  mostly wait for each other otherwise. For this the workers take the preload's pipelines in the order
+  they were queued; in the game the newest goes first, as before.
+- The two parts without a shader are built first, so that nothing is compiled for a pipeline whose
+  blending the driver refuses; and a worker takes the fragment part first while another one compiles
+  the vertex part it needs.
+
+Without the extension nothing changes. Who has it on the RG52 Mini: PanVK (the panfrost GPU mode), and
+Arm's driver through dArkOS's libmali_gpl.so; malisx2, the 3DS core's default, does not.
+
+Measured on the console, 2027-01-01, the driver's cache empty, the preload without this patch -> with it:
+- Arm's driver through libmali_gpl.so, Castlevania: Lords of Shadow - Mirror of Fate, 588 pipelines, the
+  runs interleaved: 26.3 and 26.5 s -> 13.6 and 13.6 s; fragment compilations 413 and 422 -> 217 and 219.
+  Super Mario 3D Land, 2689 pipelines: 17.4 -> 11.4 s, one run each.
+- PanVK, one run each: Castlevania 8.9 -> 5.3 s, Super Mario 3D Land 5.6 -> 4.3 s.
+- malisx2, one run each: Castlevania 8.5 and 8.9 s (the patch has nothing to do there).
+The same frame rates in the games, no GPU fault, save states loaded one after another in one run.
+
+diff -ruN a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
+--- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp	2026-12-27 17:14:25.670529462 +0300
++++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp	2027-01-01 16:53:10.896616135 +0300
+@@ -1,4 +1,5 @@
+ #include "common/settings.h"
++#include <condition_variable>
+ #include <mutex>
+ #include <unordered_set>
+ #include <chrono>
+@@ -205,8 +206,15 @@
+ namespace {
+ // GammaOS: pipeline library parts, kept for the life of the device (keyed by device + part key).
+ struct LibraryCache {
++    // dArkOS (079): a part is here from the moment a thread starts to build it. One that the
++    // driver refused stays, without a handle: its pipelines are built whole.
++    struct Part {
++        vk::Pipeline handle{};
++        bool finished = false;
++    };
+     std::mutex mutex;
+-    std::unordered_map<u64, vk::Pipeline> parts;
++    std::condition_variable part_finished;
++    std::unordered_map<u64, Part> parts;
+ };
+ LibraryCache& Libraries() {
+     static LibraryCache cache;
+@@ -220,6 +228,21 @@
+ }
+ } // namespace
+ 
++bool GraphicsPipeline::UsesLibraries(const Instance& instance) {
++    // GammaOS: persist.gammaos.azahar_nano.gpl, on by default where the driver links fast
++    static const bool gpl_wanted = [] {
++        char v[PROP_VALUE_MAX] = {};
++        __system_property_get("persist.gammaos.azahar_nano.gpl", v);
++        return v[0] != '0';
++    }();
++    return gpl_wanted && instance.IsGraphicsPipelineLibrarySupported();
++}
++
++u64 GraphicsPipeline::FragmentPartKey(const StaticPipelineInfo& state, bool has_fragment_shader) {
++    return KeyOf(3, state.shader_ids[1], state.depth_stencil, has_fragment_shader,
++                 KeyOf(0, state.attachments));
++}
++
+ vk::Pipeline GraphicsPipeline::LinkFromLibraries(
+     const vk::GraphicsPipelineCreateInfo& full,
+     const vk::PipelineVertexInputStateCreateInfo& vertex_input,
+@@ -251,7 +274,7 @@
+     const u64 vi_key = KeyOf(1, st.vertex_layout, st.rasterization.topology.Value());
+     const u64 pre_key = KeyOf(2, st.shader_ids[0], st.shader_ids[2], raster.cullMode,
+                               raster.frontFace, raster.depthClampEnable, pass_key);
+-    const u64 fs_key = KeyOf(3, st.shader_ids[1], st.depth_stencil, has_frag, pass_key);
++    const u64 fs_key = FragmentPartKey(st, has_frag);
+     const u64 out_key = KeyOf(4, st.blending, blend.pAttachments->colorWriteMask,
+                               blend.logicOpEnable, pass_key);
+ 
+@@ -259,12 +282,32 @@
+                           vk::GraphicsPipelineCreateInfo ci) -> vk::Pipeline {
+         const u64 full_key = Common::HashCombine(device_key, key);
+         auto& cache = Libraries();
++        LibraryCache::Part* entry; // stays where it is when the map grows
+         {
+-            std::scoped_lock lock{cache.mutex};
+-            if (auto it = cache.parts.find(full_key); it != cache.parts.end()) {
+-                return it->second;
++            std::unique_lock lock{cache.mutex};
++            const auto [it, is_new] = cache.parts.try_emplace(full_key);
++            entry = &it->second;
++            if (!is_new) {
++                // dArkOS (079): another worker may be building this part: wait for it instead of
++                // compiling the same shader once more. It waits for no part while it builds one.
++                cache.part_finished.wait(lock, [entry] { return entry->finished; });
++                return entry->handle;
+             }
+         }
++        // However this ends, the threads waiting for the part go on.
++        struct Finish {
++            LibraryCache& cache;
++            LibraryCache::Part* entry;
++            vk::Pipeline handle{};
++            ~Finish() {
++                {
++                    std::scoped_lock lock{cache.mutex};
++                    entry->handle = handle;
++                    entry->finished = true;
++                }
++                cache.part_finished.notify_all();
++            }
++        } finish{cache, entry};
+         const vk::GraphicsPipelineLibraryCreateInfoEXT lib_info{.flags = part};
+         ci.pNext = &lib_info;
+         ci.flags |= vk::PipelineCreateFlagBits::eLibraryKHR;
+@@ -274,45 +317,64 @@
+                       static_cast<u32>(part), vk::to_string(res.result));
+             return {};
+         }
++        finish.handle = res.value;
++        return res.value;
++    };
++    const auto being_built = [&](u64 key) {
++        auto& cache = Libraries();
+         std::scoped_lock lock{cache.mutex};
+-        auto [it, inserted] = cache.parts.try_emplace(full_key, res.value);
+-        if (!inserted) {
+-            // Another worker built the same part meanwhile: keep theirs.
+-            device.destroyPipeline(res.value);
+-        }
+-        return it->second;
++        const auto it = cache.parts.find(Common::HashCombine(device_key, key));
++        return it != cache.parts.end() && !it->second.finished;
+     };
+ 
++    // dArkOS (079): the two parts without a shader first, so that when the driver refuses one the
++    // shaders are not compiled for parts as well as for the whole pipeline.
+     const vk::Pipeline vi = build_part(
+         vi_key, vk::GraphicsPipelineLibraryFlagBitsEXT::eVertexInputInterface,
+         vk::GraphicsPipelineCreateInfo{.pVertexInputState = &vertex_input,
+                                        .pInputAssemblyState = &input_assembly,
+                                        .pDynamicState = &dynamic});
+-    const vk::Pipeline pr = build_part(
+-        pre_key, vk::GraphicsPipelineLibraryFlagBitsEXT::ePreRasterizationShaders,
+-        vk::GraphicsPipelineCreateInfo{.stageCount = pre_count,
+-                                       .pStages = pre.data(),
+-                                       .pViewportState = &viewport,
+-                                       .pRasterizationState = &raster,
+-                                       .pDynamicState = &dynamic,
+-                                       .layout = full.layout,
+-                                       .renderPass = full.renderPass});
+-    const vk::Pipeline fs = build_part(
+-        fs_key, vk::GraphicsPipelineLibraryFlagBitsEXT::eFragmentShader,
+-        vk::GraphicsPipelineCreateInfo{.stageCount = has_frag ? 1u : 0u,
+-                                       .pStages = &frag,
+-                                       .pMultisampleState = &multisample,
+-                                       .pDepthStencilState = &depth,
+-                                       .pDynamicState = &dynamic,
+-                                       .layout = full.layout,
+-                                       .renderPass = full.renderPass});
+     const vk::Pipeline out = build_part(
+         out_key, vk::GraphicsPipelineLibraryFlagBitsEXT::eFragmentOutputInterface,
+         vk::GraphicsPipelineCreateInfo{.pMultisampleState = &multisample,
+                                        .pColorBlendState = &blend,
+                                        .pDynamicState = &dynamic,
+                                        .renderPass = full.renderPass});
+-    if (!vi || !pr || !fs || !out) {
++    if (!vi || !out) {
++        return {};
++    }
++    const auto build_pr = [&] {
++        return build_part(
++            pre_key, vk::GraphicsPipelineLibraryFlagBitsEXT::ePreRasterizationShaders,
++            vk::GraphicsPipelineCreateInfo{.stageCount = pre_count,
++                                           .pStages = pre.data(),
++                                           .pViewportState = &viewport,
++                                           .pRasterizationState = &raster,
++                                           .pDynamicState = &dynamic,
++                                           .layout = full.layout,
++                                           .renderPass = full.renderPass});
++    };
++    const auto build_fs = [&] {
++        return build_part(
++            fs_key, vk::GraphicsPipelineLibraryFlagBitsEXT::eFragmentShader,
++            vk::GraphicsPipelineCreateInfo{.stageCount = has_frag ? 1u : 0u,
++                                           .pStages = &frag,
++                                           .pMultisampleState = &multisample,
++                                           .pDepthStencilState = &depth,
++                                           .pDynamicState = &dynamic,
++                                           .layout = full.layout,
++                                           .renderPass = full.renderPass});
++    };
++    // The shader part nobody else is building goes first: the other one may be ready after it.
++    vk::Pipeline pr, fs;
++    if (being_built(pre_key)) {
++        fs = build_fs();
++        pr = build_pr();
++    } else {
++        pr = build_pr();
++        fs = build_fs();
++    }
++    if (!pr || !fs) {
+         return {};
+     }
+     const std::array libs{vi, pr, fs, out};
+@@ -529,15 +591,9 @@
+         pipeline_info.flags |= vk::PipelineCreateFlagBits::eFailOnPipelineCompileRequiredEXT;
+     }
+     const auto build_start = std::chrono::steady_clock::now();
+-    // GammaOS: with graphics pipeline libraries (persist.gammaos.azahar_nano.gpl, on by
+-    // default where the driver links fast) each part is built once and a new pipeline only
++    // GammaOS: with graphics pipeline libraries each part is built once and a new pipeline only
+     // links them: a new shader pairing no longer recompiles both shaders.
+-    static const bool gpl_wanted = [] {
+-        char v[PROP_VALUE_MAX] = {};
+-        __system_property_get("persist.gammaos.azahar_nano.gpl", v);
+-        return v[0] != '0';
+-    }();
+-    if (gpl_wanted && !fail_on_compile_required && instance.IsGraphicsPipelineLibrarySupported()) {
++    if (!fail_on_compile_required && UsesLibraries(instance)) {
+         const vk::Pipeline linked = LinkFromLibraries(
+             pipeline_info, vertex_input_info, input_assembly, viewport_info, raster_state,
+             multisampling, depth_info, color_blending, dynamic_info, shader_stages, shader_count);
+diff -ruN a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h
+--- a/src/video_core/renderer_vulkan/vk_graphics_pipeline.h	2026-12-27 17:14:25.670529462 +0300
++++ b/src/video_core/renderer_vulkan/vk_graphics_pipeline.h	2027-01-01 16:53:10.896616135 +0300
+@@ -343,6 +343,13 @@
+ 
+     bool Build(bool fail_on_compile_required = false);
+ 
++    /// dArkOS (079): whether new pipelines are linked from library parts.
++    static bool UsesLibraries(const Instance& instance);
++
++    /// dArkOS (079): which fragment shader part a pipeline links. Pipelines with the same key share
++    /// one, and compiling it is most of the work.
++    static u64 FragmentPartKey(const StaticPipelineInfo& state, bool has_fragment_shader);
++
+     vk::Pipeline LinkFromLibraries(
+ 
+         const vk::GraphicsPipelineCreateInfo& full,
+diff -ruN a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp	2027-01-01 01:17:16.472259374 +0300
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp	2027-01-01 16:53:10.896616135 +0300
+@@ -151,7 +151,8 @@
+         // = fifo keeps the upstream order).
+         char v[PROP_VALUE_MAX] = {};
+         __system_property_get("persist.gammaos.azahar_nano.build_order", v);
+-        pipeline_workers.SetNewestFirst(std::string_view{v} != "fifo");
++        build_newest_first = std::string_view{v} != "fifo";
++        pipeline_workers.SetNewestFirst(build_newest_first);
+     }
+     profile = Pica::Shader::Profile{
+         .enable_accurate_mul = false,
+@@ -227,6 +228,10 @@
+     const std::size_t count = loading ? num_load_threads : num_worker_threads;
+     pipeline_workers.SetActiveWorkers(count);
+     shader_workers.SetActiveWorkers(count);
++    // dArkOS (079): with pipeline libraries the load queues its pipelines in the order they are to
++    // be built in (ShaderDiskCache::InitPLCache).
++    const bool in_order = loading && GraphicsPipeline::UsesLibraries(instance);
++    pipeline_workers.SetNewestFirst(build_newest_first && !in_order);
+ }
+ 
+ void PipelineCache::PersistDiskCache() {
+diff -ruN a/src/video_core/renderer_vulkan/vk_pipeline_cache.h b/src/video_core/renderer_vulkan/vk_pipeline_cache.h
+--- a/src/video_core/renderer_vulkan/vk_pipeline_cache.h	2027-01-01 01:17:16.655592639 +0300
++++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.h	2027-01-01 16:53:10.900616104 +0300
+@@ -241,6 +241,7 @@
+ 
+     std::size_t num_worker_threads;
+     std::size_t num_load_threads;
++    bool build_newest_first = true; // the pipeline workers' order in the game
+     Common::ThreadWorker pipeline_workers;
+     Common::ThreadWorker fast_pipeline_workers;
+     Common::ThreadWorker shader_workers;
+diff -ruN a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp
+--- a/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp	2027-01-01 01:17:16.644592643 +0300
++++ b/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp	2027-01-01 16:53:10.900616104 +0300
+@@ -1637,6 +1637,19 @@
+     size_t current_callback_index = 0;
+     size_t tot_callback_index = tot_entries - 1;
+ 
++    // dArkOS (079): with pipeline libraries, pipelines that share a fragment shader part often
++    // follow each other here, and the workers would all wait for the one that compiles it. So one
++    // pipeline for every part is queued first, the others after them: those mostly only link.
++    const bool parts_first = GraphicsPipeline::UsesLibraries(parent.instance);
++    std::unordered_set<u64> fragment_parts;
++    std::vector<GraphicsPipeline*> others;
++    const auto build = [this](GraphicsPipeline* pipeline) {
++        // The cached shaders are compiled above, so a pipeline that is not built yet was queued
++        if (!pipeline->TryBuild(false)) {
++            loaded_cached_pipelines.push_back(pipeline);
++        }
++    };
++
+     // There is only one entry type in the pipeline info cache,
+     // no need to keep track of anything.
+     for (int i = 1; i < tot_entries; i++) {
+@@ -1738,10 +1751,12 @@
+                 parent.instance, parent.renderpass_cache, info, *parent.driver_pipeline_cache,
+                 *parent.pipeline_layout, shaders, &parent.pipeline_workers);
+ 
+-            // The cached shaders are compiled above, so a pipeline that is not built yet was queued
+-            if (!it_pl.value()->TryBuild(false)) {
+-                loaded_cached_pipelines.push_back(it_pl.value().get());
++            if (parts_first &&
++                !fragment_parts.insert(GraphicsPipeline::FragmentPartKey(info.state, true)).second) {
++                others.push_back(it_pl.value().get());
++                continue;
+             }
++            build(it_pl.value().get());
+ 
+             LOG_DEBUG(Render_Vulkan, "    built.");
+ 
+@@ -1750,6 +1765,14 @@
+         }
+     }
+ 
++    for (GraphicsPipeline* pipeline : others) {
++        if (stop_loading) {
++            cleanup_on_error();
++            return true;
++        }
++        build(pipeline);
++    }
++
+     // Switch to append mode to receive new entries.
+     return pl_cache.SwitchMode(CacheFile::CacheOpMode::APPEND);
+ }

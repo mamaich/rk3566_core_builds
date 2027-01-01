@@ -24,7 +24,10 @@ bitness="$(getconf LONG_BIT)"
 # device with a landscape scanout and the half turn is left out. On a TV, Dead or Alive 2, one pair: turned
 # with 9d9c220 as it was, upright with the patch, 58.8 fps against 58.5; on the panel 58.6 against 58.7, the
 # same picture (dArkOS docs/KNOWN-ISSUES.md, "retrorun on a TV").
-commit="9d9c2204944407cb19d7078b03444810eec3b8f1"
+# master of 2026-12-31 (2e2ca9f), 2 commits after 9d9c220 (the upstream check of 2027-01-01, the owner: take
+# them in 1.17): the audio thread's buffers allocated once, and a Vulkan renderer for Flycast behind the
+# build option this recipe does not set.
+commit="2e2ca9fe66d3b6df2b23ee5d9230be2ce5639683"
 
 	# Retrorun build
 	if [[ "$var" == "retrorun" ]]; then
