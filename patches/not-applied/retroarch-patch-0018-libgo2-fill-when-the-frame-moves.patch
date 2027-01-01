@@ -9,7 +9,7 @@ Measured on the RG52 Mini in the panfrost mode on 2027-01-01 (kernel_rk3562 d139
 For RetroArch v1.22.2 with the image's patches 0001-0016 and 0017.
 
 diff --git a/deps/libgo2/src/display.c b/deps/libgo2/src/display.c
-index db43232..ac6116e 100644
+index a0f9646..81f7126 100644
 --- a/deps/libgo2/src/display.c
 +++ b/deps/libgo2/src/display.c
 @@ -91,6 +91,11 @@ typedef struct go2_frame_buffer

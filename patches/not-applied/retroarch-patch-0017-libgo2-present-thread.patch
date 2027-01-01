@@ -6,10 +6,12 @@ The panel is rotated by the RGA right after the buffer swap. The vendor's driver
 
 Measured on the RG52 Mini in the panfrost mode on 2027-01-01, on the kernel whose RGA driver waits for the GPU itself (kernel_rk3562 d139b7cfd), Zelda: Ocarina of Time in mupen64plus_next, frames a second over 15 s: 45.9 without the patch, 45.1 with it two frames ahead and 45.7 with one. No torn copy with or without it (120 copies of each run made a second time after the GPU was done and compared). So on that kernel the thread gives nothing that can be measured, and the image goes without it. It is kept for a kernel that has no such wait: there it is what makes the picture whole.
 
+Later that day, with GLideN64's shader made cheaper (mupen64plus-nx-patch-texture-engine.patch) and Mesa 0013 of dArkOS_rg52mini, it does help: Zelda 51.8 without the two libgo2 patches, 57.9 with them one frame ahead, 58.3 two ahead. From a button to the picture (snes9x, a still menu; rough, 10 ms either way): 117 to 141 ms without, 112 and 135 one ahead, 151 and 156 two ahead. So one frame ahead is the default now (GO2_PRESENT_DEPTH=2 for two). The thread is used when the EGL vendor is Mesa; on Arm's driver the copy stays in the post. Not run in the Mali mode yet, nor through a sleep.
+
 For RetroArch v1.22.2 with the image's patches 0001-0016.
 
 diff --git a/deps/libgo2/src/display.c b/deps/libgo2/src/display.c
-index b086e1b..db43232 100644
+index b086e1b..a0f9646 100644
 --- a/deps/libgo2/src/display.c
 +++ b/deps/libgo2/src/display.c
 @@ -38,6 +38,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
@@ -70,22 +72,22 @@ index b086e1b..db43232 100644
 +   go2_context_surface_unlock() of such a buffer is put off until the copy is
 +   made.
 +
-+   The caller may be two frames ahead of the copies, which is what the
-+   presenter's three scanout buffers allow anyway (one on the screen, two
-+   queued). One frame ahead is not enough: a core that draws a heavy frame and
-+   then repeats it (a 20 fps game at 60 Hz) would stand in the post of the
-+   second repeat until the GPU has drawn the heavy frame, instead of emulating
-+   the next one meanwhile. Mesa's GBM surface has four buffers: two waiting for
-+   their copies, one just swapped, one to draw into.
++   The caller may be one frame ahead of the copies. Two, which the presenter's
++   three scanout buffers would allow (one on the screen, two queued), gave
++   Zelda in mupen64plus_next 58.3 frames a second where one gives 57.9, and
++   put the picture some 25 ms later after a button in a light game; with one
++   no difference from the copy in the post was seen. Mesa's GBM surface has
++   four buffers: with two ahead, two wait for their copies, one is just
++   swapped and one is drawn into.
 +
 +   GO2_PRESENT_ASYNC=0 or 1 overrides the choice by the EGL vendor;
-+   GO2_PRESENT_DEPTH=1 or 2 is how many frames the caller may be ahead;
++   GO2_PRESENT_DEPTH=1 or 2 is how many frames the caller may be ahead (1);
 +   GO2_PRESENT_STATS=1 prints what the thread spent every 300 frames. */
 +static pthread_mutex_t go2_async_mutex = PTHREAD_MUTEX_INITIALIZER;
 +static pthread_cond_t go2_async_cond = PTHREAD_COND_INITIALIZER;
 +static int go2_async_mode;      /* 0 = not decided (off), 1 = on, -1 = off */
 +static int go2_async_stats;
-+static int go2_async_depth = 2;
++static int go2_async_depth = 1;
 +
 +static long go2_us_since(const struct timespec* start)
 +{
@@ -320,7 +322,7 @@ index b086e1b..db43232 100644
 +        go2_async_stats = (env && *env && *env != '0') ? 1 : 0;
 +        env = getenv("GO2_PRESENT_DEPTH");
 +        if (env && *env)
-+            go2_async_depth = (*env == '1') ? 1 : 2;
++            go2_async_depth = (*env == '2') ? 2 : 1;
 +        printf("go2: deferred copies %s, %d ahead\n", go2_async_mode > 0 ? "on" : "off", go2_async_depth);
 +    }
 +
