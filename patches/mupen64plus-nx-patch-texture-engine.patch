@@ -30,12 +30,15 @@ Checked on the console on 2027-01-01 in the panfrost mode:
 - a wrapped and filtered texture over 960x720: 14.2 ms before, 10.6 after
   (with Mesa's uniform branches kept, panfrost/mesa-patches/0013 in
   dArkOS_rg52mini; 16.7 and 14.6 on the average of the 22 without it);
-- Zelda's title 45.9 frames a second before and after with this alone (the
-  frame still misses the same refresh), 51.8 with 0013; AeroGauge's demo
-  57.1, 59.0 and with 0013 60.0; Air Boarder 64 its 50 in every case.
-That core was the image's own build with this one string changed in place;
-the source file was compiled on its own, the whole core was not built from
-it. Not run in the Mali mode yet.
+- frames a second with the governors on performance, one run each. Panfrost:
+  Zelda's title 48.0 before, 46.2 with this alone (the frame still misses
+  the same refresh), 53.4 with 0013; AeroGauge's demo 56.8, 58.9 and with
+  0013 60.0; Air Boarder 64 its 50 in every case (with ondemand). The Mali
+  mode: Zelda 55.4 before and 58.0 after, AeroGauge 60.0 both times.
+Those runs were made with the image's own build and this one string changed
+in place. The core built whole from this patch by the recipe's make (without
+"-lto", which make reads as a load limit of 0) has the same code but for
+addresses, and the same shader text.
 
 --- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
 +++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
