@@ -1,12 +1,12 @@
 libgo2: the background is filled only when the frame moves
 
-Not applied: the recipe takes patches/retroarch-patch*, and this one is kept beside them. It goes on top of retroarch-patch-0017-libgo2-present-thread (the function it changes is made there) and was not run in the Mali mode.
-
 go2_presenter_post() filled the whole scanout buffer with the background colour before every copy: a second pass of the RGA over the screen for each frame, for the bars beside a picture that does not cover the screen. A scanout buffer keeps what was put into it, so the fill is made when the buffer is new, when the frame goes to another place in it than the last one, or when the colour changed. GO2_FILL_ALWAYS=1 fills every time, as before.
 
-Measured on the RG52 Mini in the panfrost mode on 2027-01-01 (kernel_rk3562 d139b7cfd), Zelda: Ocarina of Time in mupen64plus_next, the same binary: the RGA's time for a frame 5.2 ms with GO2_FILL_ALWAYS=1 and 3.5 ms without, 45.0 and 46.5 frames a second. Not tried: the Mali mode (where it would save the same pass), a core that changes its picture's size or aspect in a game, RetroArch's menu over a game.
+It goes on top of retroarch-patch-0017-libgo2-present-thread (the function it changes is made there) and works in both GPU modes, with the thread and without.
 
-For RetroArch v1.22.2 with the image's patches 0001-0016 and 0017.
+Measured on the RG52 Mini in the panfrost mode on 2027-01-01 (kernel_rk3562 d139b7cfd), Zelda: Ocarina of Time in mupen64plus_next, the same binary: the RGA's time for a frame 5.2 ms with GO2_FILL_ALWAYS=1 and 3.5 ms without, 45.0 and 46.5 frames a second. In both modes RetroArch's menu over a game and back, and the pause, give the right picture. Not tried: a core that changes its picture's size or aspect in a game.
+
+For RetroArch v1.22.2, between the patches 0017 and 0020.
 
 diff --git a/deps/libgo2/src/display.c b/deps/libgo2/src/display.c
 index a0f9646..81f7126 100644
