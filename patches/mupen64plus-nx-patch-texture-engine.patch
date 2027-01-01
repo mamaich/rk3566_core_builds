@@ -11,10 +11,13 @@ is most of a pixel: in Zelda: Ocarina of Time the scene is one fragment job
 of 42.5 ms at 960x720 under Mesa.
 
 Now the two corners are worked out together, a mode no axis of the tile
-uses is jumped over, and mirror and repeat share their division. The
-version of the stored shaders goes up with it, or a plugin that keeps
-compiled ones on disk (the standalone mupen64plus; the libretro core has no
-path to keep them at) would go on with the old.
+uses is jumped over, and mirror and repeat share their division.
+
+The version of GLideN64's stored shaders (m_formatVersion) is left alone:
+the libretro core has no path to keep them at. The standalone mupen64plus
+keeps them, has the same shader (gonetz/GLideN64 a04081a, where the version
+is 0x3C already) and is left as it is: it draws at the N64's own resolution,
+where the job is short. A patch for it would have to raise that version.
 
 Checked on the console on 2027-01-01 in the panfrost mode:
 - the picture of one of Zelda's shaders with 1500 random settings of both
@@ -31,8 +34,8 @@ Checked on the console on 2027-01-01 in the panfrost mode:
   frame still misses the same refresh), 51.8 with 0013; AeroGauge's demo
   57.1, 59.0 and with 0013 60.0; Air Boarder 64 its 50 in every case.
 That core was the image's own build with this one string changed in place;
-the two source files were compiled on their own, the whole core was not
-built from them. Not run in the Mali mode yet, nor the standalone plugin.
+the source file was compiled on its own, the whole core was not built from
+it. Not run in the Mali mode yet.
 
 --- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
 +++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
@@ -156,14 +159,3 @@ built from them. Not run in the Mali mode yet, nor the standalone plugin.
  
  			;
  	}
---- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
-+++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
-@@ -20,7 +20,7 @@ namespace glsl {
- 		bool _saveCombinerKeys(const graphics::Combiners & _combiners) const;
- 		bool _loadFromCombinerKeys(graphics::Combiners & _combiners);
- 
--		const u32 m_formatVersion = 0x3BU;
-+		const u32 m_formatVersion = 0x3CU;
- 		const u32 m_keysFormatVersion = 0x05;
- 		const opengl::GLInfo & m_glinfo;
- 		opengl::CachedUseProgram * m_useProgram;
