@@ -56,9 +56,9 @@ bitness="$(getconf LONG_BIT)"
 	  #sed -i '/rpi3_64/s//rk3566_64/' Makefile
 
 	  if [[ "$bitness" == "64" ]]; then
-	    make platform=arkos BOARD=NGRK -j$(nproc)
+	    make platform=arkos BOARD=NGRK -lto -j$(nproc)
 	  else
-	    make platform=arkos BOARD=NGRK32BIT -j$(nproc)
+	    make platform=arkos BOARD=NGRK32BIT -lto -j$(nproc)
 	  fi
 
 	  if [[ $? != "0" ]]; then
