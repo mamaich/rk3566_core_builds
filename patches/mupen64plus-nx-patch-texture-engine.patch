@@ -1,0 +1,169 @@
+From: dArkOS RG52 Mini port
+Subject: GLideN64: a texture's clamp, mirror and repeat are computed once, and only those in use
+
+The shaders of the accurate texture coordinates (the default) work out for
+every pixel where the two corners of the filter lie in the texture: clamp,
+mirror and repeat for the tile, then the place in the atlas. All of it was
+done for each corner by itself and for every tile, whether the tile clamps,
+mirrors or repeats or not: an unused mode was multiplied by zero, after
+three mod() and their divisions. On the RG52 Mini (Mali-G52, one core) that
+is most of a pixel: in Zelda: Ocarina of Time the scene is one fragment job
+of 42.5 ms at 960x720 under Mesa.
+
+Now the two corners are worked out together, a mode no axis of the tile
+uses is jumped over, and mirror and repeat share their division. The
+version of the stored shaders goes up with it, or a plugin that keeps
+compiled ones on disk (the standalone mupen64plus; the libretro core has no
+path to keep them at) would go on with the old.
+
+Checked on the console on 2027-01-01 in the panfrost mode:
+- the picture of one of Zelda's shaders with 1500 random settings of both
+  tiles against the same arithmetic done in integers. Repeats and sizes
+  that are powers of two: no difference. Others (texture packs): the old
+  shader is wrong in 44, the new one in 28 of those 44, with the same
+  picture as the old, and nowhere else;
+- all 22 shaders of the scene with 160 random settings each (powers of
+  two): the same pictures as before;
+- a wrapped and filtered texture over 960x720: 14.2 ms before, 10.6 after
+  (with Mesa's uniform branches kept, panfrost/mesa-patches/0013 in
+  dArkOS_rg52mini; 16.7 and 14.6 on the average of the 22 without it);
+- Zelda's title 45.9 frames a second before and after with this alone (the
+  frame still misses the same refresh), 51.8 with 0013; AeroGauge's demo
+  57.1, 59.0 and with 0013 60.0; Air Boarder 64 its 50 in every case.
+That core was the image's own build with this one string changed in place;
+the two source files were compiled on their own, the whole core was not
+built from them. Not run in the Mali mode yet, nor the standalone plugin.
+
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
+@@ -279,9 +279,6 @@ public:
+ 	ShaderFragmentHeaderTextureEngine(const opengl::GLInfo & _glinfo)
+ 	{
+ 		m_part =
+-			"highp vec2 clampWrapMirror(in highp vec2 vTexCoord,	\n"
+-			"	in highp vec2 vWrap, in highp vec2 vClamp,			\n"
+-			"	in lowp vec2 vClampEn, in lowp vec2 vMirrorEn );	\n"
+ 			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
+ 			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
+ 			;
+@@ -1116,54 +1113,62 @@ class ShaderTextureEngine : public ShaderPart
+ public:
+ 	ShaderTextureEngine(const opengl::GLInfo _glinfo) {
+ 		m_part =
+-			"highp vec2 clampWrapMirror(in highp vec2 vTexCoord, in highp vec2 vWrap,		\n"
+-			"	in highp vec2 vClamp, in lowp vec2 vWrapEn, in lowp vec2 vClampEn, in lowp vec2 vMirrorEn)		\n"
+-			"{																				\n"
+-			"	highp vec2 texCoord = vTexCoord;											\n"
+-			"	highp vec2 clampedCoord = clamp(texCoord, vec2(0.0), vClamp);				\n"
+-			"	texCoord += vClampEn*(clampedCoord-texCoord);								\n"
+-			"   lowp vec2 needMirror = step(vWrap, mod(texCoord, 2.0*vWrap));				\n"
+-			"	highp vec2 invertedCoord = mod(-texCoord-vec2(1.0), vWrap);	 				\n"
+-			"	texCoord += vMirrorEn*needMirror*(invertedCoord-texCoord);	 				\n"
+-			"   highp vec2 wrappedCoord = mod(texCoord,vWrap);								\n"
+-			"	texCoord += vWrapEn*(wrappedCoord-texCoord);								\n"
+-			"	return texCoord;															\n"
+-			"}																				\n"
+-
+-			"highp vec2 wrap2D(in highp vec2 tc, in highp vec2 size)						\n"
+-			"{																				\n"
+-			"  highp float divs = floor(tc.s / size.s);										\n"
+-			"  highp float divt = floor((tc.t + divs) / size.t);							\n"
+-			"  return vec2(tc.s - divs * size.s, tc.t + divs - divt*size.t);				\n"
+-			"}																				\n"
+-
+-			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5]) \n"
+-			"{  \n"
++			"// Both corners of the filter at once, st the first and pq the second. The\n"
++			"// coordinates are whole numbers. What a tile does not use is skipped, not\n"
++			"// multiplied by zero.\n"
++			"void clampWrapMirror(inout highp vec4 tc, in highp vec4 vWrap, in highp vec4 vInv,\n"
++			"	in highp vec2 vClamp, in lowp vec2 vWrapEn, in lowp vec2 vClampEn, in lowp vec2 vMirrorEn)\n"
++			"{\n"
++			"	if (vClampEn.s + vClampEn.t != 0.0)\n"
++			"		tc += vClampEn.stst*(clamp(tc, vec4(0.0), vClamp.stst)-tc);\n"
++			"	if (vMirrorEn.s + vMirrorEn.t != 0.0) {\n"
++			"		// the number of the repeat and the place in it; an odd repeat is turned round\n"
++			"		highp vec4 n = floor((tc + 0.5)*vInv);\n"
++			"		highp vec4 r = tc - vWrap*n;\n"
++			"		highp vec4 odd = vMirrorEn.stst*(n - 2.0*floor(0.5*n));\n"
++			"		tc += max(vWrapEn.stst, odd)*(r + odd*(vWrap - vec4(1.0) - 2.0*r) - tc);\n"
++			"	} else if (vWrapEn.s + vWrapEn.t != 0.0) {\n"
++			"		tc -= vWrapEn.stst*vWrap*floor(tc*vInv);\n"
++			"	}\n"
++			"}\n"
++			"void wrap2D(inout highp vec4 tc, in highp vec2 size, in highp vec2 inv)\n"
++			"{\n"
++			"  highp vec2 divs = floor(tc.sp * inv.s);\n"
++			"  highp vec2 divt = floor((tc.tq + divs) * inv.t);\n"
++			"  tc = vec4(tc.sp - divs * size.s, tc.tq + divs - divt*size.t).sptq;\n"
++			"}\n"
++
++			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5])\n"
++			"{\n"
+ 			"  highp vec2 tileCoord = (WRAP(texCoord * uShiftScale[0] - uTexOffset[0], -1024.0, 1024.0));\n"
+-			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[0] - uBilinearOffset; \n"
+-			"  mediump vec2 intPart = floor(tileCoord); \n"
+-			"  highp vec2 tc00 = clampWrapMirror(intPart, uTexWrap[0], uTexClamp[0], uTexWrapEn[0], uTexClampEn[0], uTexMirrorEn[0]); \n"
+-			"  highp vec2 tc11 = clampWrapMirror(intPart + vec2(1.0,1.0), uTexWrap[0], uTexClamp[0], uTexWrapEn[0], uTexClampEn[0], uTexMirrorEn[0]); \n"
+-			"  tcData[0] = wrap2D(tc00, uTexSize[0]) + uCacheOffset[0]; \n"
+-			"  tcData[3] = wrap2D(tc11, uTexSize[0]) + uCacheOffset[0]; \n"
+-			"  tcData[1] = vec2(tcData[0].s, tcData[3].t); \n"
+-			"  tcData[2] = vec2(tcData[3].s, tcData[0].t); \n"
+-			"  tcData[4] = tileCoord - intPart; \n"
+-			"}  \n"
+-
+-			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5]) \n"
+-			"{  \n"
+-			"  highp vec2 tileCoord = (WRAP(texCoord * uShiftScale[1] - uTexOffset[1], -1024.0, 1024.0)); \n"
+-			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[1] - uBilinearOffset; \n"
+-			"  mediump vec2 intPart = floor(tileCoord); \n"
+-			"  highp vec2 tc00 = clampWrapMirror(intPart, uTexWrap[1], uTexClamp[1], uTexWrapEn[1], uTexClampEn[1], uTexMirrorEn[1]); \n"
+-			"  highp vec2 tc11 = clampWrapMirror(intPart + vec2(1.0,1.0), uTexWrap[1], uTexClamp[1], uTexWrapEn[1], uTexClampEn[1], uTexMirrorEn[1]); \n"
+-			"  tcData[0] = wrap2D(tc00, uTexSize[1]) + uCacheOffset[1]; \n"
+-			"  tcData[3] = wrap2D(tc11, uTexSize[1]) + uCacheOffset[1]; \n"
+-			"  tcData[1] = vec2(tcData[0].s, tcData[3].t); \n"
+-			"  tcData[2] = vec2(tcData[3].s, tcData[0].t); \n"
+-			"  tcData[4] = tileCoord - intPart; \n"
+-			"}  \n"
++			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[0] - uBilinearOffset;\n"
++			"  mediump vec2 intPart = floor(tileCoord);\n"
++			"  highp vec4 tc = vec4(intPart, intPart + vec2(1.0,1.0));\n"
++			"  clampWrapMirror(tc, uTexWrap[0].stst, (vec2(1.0)/uTexWrap[0]).stst, uTexClamp[0], uTexWrapEn[0], uTexClampEn[0], uTexMirrorEn[0]);\n"
++			"  wrap2D(tc, uTexSize[0], vec2(1.0)/uTexSize[0]);\n"
++			"  tc += uCacheOffset[0].stst;\n"
++			"  tcData[0] = tc.st;\n"
++			"  tcData[3] = tc.pq;\n"
++			"  tcData[1] = tc.sq;\n"
++			"  tcData[2] = tc.pt;\n"
++			"  tcData[4] = tileCoord - intPart;\n"
++			"}\n"
++
++			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5])\n"
++			"{\n"
++			"  highp vec2 tileCoord = (WRAP(texCoord * uShiftScale[1] - uTexOffset[1], -1024.0, 1024.0));\n"
++			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[1] - uBilinearOffset;\n"
++			"  mediump vec2 intPart = floor(tileCoord);\n"
++			"  highp vec4 tc = vec4(intPart, intPart + vec2(1.0,1.0));\n"
++			"  clampWrapMirror(tc, uTexWrap[1].stst, (vec2(1.0)/uTexWrap[1]).stst, uTexClamp[1], uTexWrapEn[1], uTexClampEn[1], uTexMirrorEn[1]);\n"
++			"  wrap2D(tc, uTexSize[1], vec2(1.0)/uTexSize[1]);\n"
++			"  tc += uCacheOffset[1].stst;\n"
++			"  tcData[0] = tc.st;\n"
++			"  tcData[3] = tc.pq;\n"
++			"  tcData[1] = tc.sq;\n"
++			"  tcData[2] = tc.pt;\n"
++			"  tcData[4] = tileCoord - intPart;\n"
++			"}\n"
+ 
+ 			;
+ 	}
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
+@@ -20,7 +20,7 @@ namespace glsl {
+ 		bool _saveCombinerKeys(const graphics::Combiners & _combiners) const;
+ 		bool _loadFromCombinerKeys(graphics::Combiners & _combiners);
+ 
+-		const u32 m_formatVersion = 0x3BU;
++		const u32 m_formatVersion = 0x3CU;
+ 		const u32 m_keysFormatVersion = 0x05;
+ 		const opengl::GLInfo & m_glinfo;
+ 		opengl::CachedUseProgram * m_useProgram;
