@@ -66,7 +66,10 @@ bitness="$(getconf LONG_BIT)"
 # of 1.15 and 1.16 do not load (the owner, 2026-12-31: take it, and say so in the README). Built with the
 # same profile (2026-12-30); on an RG52 Mini, 2 rounds against 53f2f92: the ND Demo 46.7 / 46.7 fps against
 # 47.6 / 46.1.
-TAG="eb282819b2cf1a1fe8dcfa58a36354a777b3c0d0"
+# master of 2026-12-30 (c0e9ed3), 6 commits after eb28281 (the upstream check of 2027-01-01, the owner: take
+# them in 1.17): one change for AMD's Windows driver, one for Android's overlay, watcher by CMake's
+# FetchContent like the other externals. The save state version and the files our patches touch stay.
+TAG="c0e9ed325a686c258f027355a357ca069d0a6229"
 # Built with clang and a profile for its profile-guided optimisation (for 1.13, the owner's word of
 # 2026-11-22). The profile: an instrumented build of this recipe, in this tree's path, playing Super
 # Mario Galaxy 2 and Metroid Prime from the owner's savestates and the ND Demo from boot (150 s each)

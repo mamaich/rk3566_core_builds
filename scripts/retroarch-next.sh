@@ -27,7 +27,10 @@ bitness="$(getconf LONG_BIT)"
 # home shortcuts, the overlay editor, the runtime log kept when its file is damaged, MIDI, translations.
 # Every patch applies. On an RG52 Mini (2026-12-31), one pair each against 623e255: GBA (mgba_rumble)
 # 60.0 fps against 59.9, PS1 (duckstation) 59.8 against 60.0, the same CPU and pictures.
-commit="bb2f258bccd90abefce67cd29fc49541095f8623"
+# master of 2027-01-01 (4ae7354), 301 commits after bb2f258 (the upstream check of 2027-01-01, the owner:
+# take them in 1.17): menus (Ozone's netplay grids, widgets placed on a grid, the running shader preset),
+# the software VP9 decoder, glyphs rasterized on demand, tests. Every patch applies.
+commit="4ae7354a91fc46c233047c708d210d9d44897e38"
 
 	# Libretro RetroArch from master
 	if [[ "$var" == "retroarch-next" ]] && [[ "$bitness" == "64" ]]; then

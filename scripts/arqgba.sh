@@ -50,7 +50,11 @@ bitness="$(getconf LONG_BIT)"
 # read, a game's saves stay in the folder it loaded with, mosaic in a window, long cheat lists, link and
 # netplay fixes, Arqulators' Game Boy timing after Gambatte's tests. On an RG52 Mini (2026-12-31), Apotris,
 # one pair: 59.8 fps against 59.7 for 06ce1ec, the same CPU.
-commit="bc4a0da67150a4aa754f5374ab4bba558a369e32"
+# v2.8.1 (2760f0e, 2026-12-31), 21 commits after bc4a0da (the upstream check of 2027-01-01, the owner: take
+# them in 1.17): a block interpreter as a third choice of CPU Emulation (the recompiler's blocks run by C
+# code), the recompiler reads the line and key registers without the bus, run-ahead and rollback in Link
+# Mode, Low Memory no longer makes RetroArch delete a file beside a zipped game.
+commit="2760f0ed2abc09a153964d91e062e52ca5234ef1"
 
 	# Libretro arqgba build
 	if [[ "$var" == "arqgba" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
