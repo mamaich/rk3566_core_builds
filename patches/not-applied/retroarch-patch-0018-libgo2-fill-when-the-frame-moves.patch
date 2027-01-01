@@ -1,0 +1,65 @@
+libgo2: the background is filled only when the frame moves
+
+Not applied: the recipe takes patches/retroarch-patch*, and this one is kept beside them. It goes on top of retroarch-patch-0017-libgo2-present-thread (the function it changes is made there) and was not run in the Mali mode.
+
+go2_presenter_post() filled the whole scanout buffer with the background colour before every copy: a second pass of the RGA over the screen for each frame, for the bars beside a picture that does not cover the screen. A scanout buffer keeps what was put into it, so the fill is made when the buffer is new, when the frame goes to another place in it than the last one, or when the colour changed. GO2_FILL_ALWAYS=1 fills every time, as before.
+
+Measured on the RG52 Mini in the panfrost mode on 2027-01-01 (kernel_rk3562 d139b7cfd), Zelda: Ocarina of Time in mupen64plus_next, the same binary: the RGA's time for a frame 5.2 ms with GO2_FILL_ALWAYS=1 and 3.5 ms without, 45.0 and 46.5 frames a second. Not tried: the Mali mode (where it would save the same pass), a core that changes its picture's size or aspect in a game, RetroArch's menu over a game.
+
+For RetroArch v1.22.2 with the image's patches 0001-0016 and 0017.
+
+diff --git a/deps/libgo2/src/display.c b/deps/libgo2/src/display.c
+index a0f9646..81f7126 100644
+--- a/deps/libgo2/src/display.c
++++ b/deps/libgo2/src/display.c
+@@ -91,6 +91,11 @@ typedef struct go2_frame_buffer
+     int dstX, dstY, dstWidth, dstHeight;
+     go2_rotation_t rotation;
+     int scale_mode;
++    /* Where the last frame copied into this buffer went, and over which
++       background: see go2_presenter_fill_and_blit(). */
++    bool filled;
++    int fillX, fillY, fillWidth, fillHeight;
++    uint32_t fillColor;
+ } go2_frame_buffer_t;
+ 
+ typedef struct go2_presenter
+@@ -934,10 +939,35 @@ static void go2_presenter_fill_and_blit(go2_presenter_t* presenter, go2_frame_bu
+     dst.rect.format = go2_rkformat_get(go2_surface_format_get(dstSurface));
+     dst.color = presenter->background_color;
+ 
+-    int ret = c_RkRgaColorFill(&dst);
+-    if (ret)
++    /* The fill is for what the frame does not cover, and a scanout buffer
++       keeps what was put into it. When the frame goes where the last frame
++       in this buffer went, over the same background, the fill changes
++       nothing, and it is a pass of the RGA over the whole screen for every
++       frame: left out. GO2_FILL_ALWAYS=1 fills every time, as before. */
++    static int fill_always = -1;
++    if (fill_always < 0)
++    {
++        const char* env = getenv("GO2_FILL_ALWAYS");
++        fill_always = (env && atoi(env) > 0) ? 1 : 0;
++    }
++
++    if (fill_always || !dstFrameBuffer->filled ||
++        dstFrameBuffer->fillX != dstX || dstFrameBuffer->fillY != dstY ||
++        dstFrameBuffer->fillWidth != dstWidth || dstFrameBuffer->fillHeight != dstHeight ||
++        dstFrameBuffer->fillColor != presenter->background_color)
+     {
+-        printf("c_RkRgaColorFill failed.\n");
++        int ret = c_RkRgaColorFill(&dst);
++        if (ret)
++        {
++            printf("c_RkRgaColorFill failed.\n");
++        }
++
++        dstFrameBuffer->filled = (ret == 0);
++        dstFrameBuffer->fillX = dstX;
++        dstFrameBuffer->fillY = dstY;
++        dstFrameBuffer->fillWidth = dstWidth;
++        dstFrameBuffer->fillHeight = dstHeight;
++        dstFrameBuffer->fillColor = presenter->background_color;
+     }
+ 
+ 
