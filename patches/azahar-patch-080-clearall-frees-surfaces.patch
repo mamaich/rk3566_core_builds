@@ -1,0 +1,30 @@
+dArkOS: a save state no longer leaks every surface of the rasterizer cache
+
+RasterizerCache::ClearAll dropped the page table, the only list of the registered surfaces, without
+unregistering them: their images and device memory stayed until the game ended. A save state clears
+the cache (System::serialize), and RetroArch makes one before it loads one (its undo), so that
+ResetForLoad, which does unregister, found the table empty. ClearAll gives the surfaces to the
+garbage collector first, as ResetForLoad and UnregisterAll do. Upstream has the same fault.
+
+Found and measured by the libmali session on the RG52 Mini (2027-01-01), Super Mario 3D Land, 12 state
+loads in a row: 193 -> 248 MB of Vulkan memory and 126 -> 1227 images before, 195 -> 194 MB and
+141 -> 127 images after. A save state alone leaked too: three of them took 126 -> 390 images before,
+125 stay after; the pause of a save is the same (1.6 s), and so are the fps and the picture after it.
+
+--- a/src/video_core/rasterizer_cache/rasterizer_cache.h
++++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
+@@ -1774,6 +1774,14 @@
+     if (flush) {
+         FlushRegion(0x0, 0xFFFFFFFF);
+     }
++    // dArkOS (080): the page table below is the only list of the registered surfaces: give them to
++    // the garbage collector first, or their images and memory stay until the game ends. A save state
++    // clears the cache, and RetroArch makes one before it loads one.
++    for (auto& [page, surfaces] : page_table) {
++        while (!surfaces.empty()) {
++            UnregisterSurface(surfaces.back());
++        }
++    }
+     // Unmark all of the marked pages
+     for (auto& pair : RangeFromInterval(cached_pages, flush_interval)) {
+         const auto interval = pair.first & flush_interval;
