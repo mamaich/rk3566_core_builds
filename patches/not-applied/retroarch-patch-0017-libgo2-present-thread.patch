@@ -1,0 +1,423 @@
+libgo2: with Mesa the frame is copied and shown by the presenter's thread
+
+Not applied: the recipe takes patches/retroarch-patch*, and this one is kept beside them. Why is below.
+
+The panel is rotated by the RGA right after the buffer swap. The vendor's driver waits for the GPU in the swap, Mesa does not, so the RGA copied a buffer the GPU was still drawing (torn picture in the panfrost mode). With Mesa go2_presenter_post() hands the locked buffer to the presenter's thread, which waits for the buffer's fence (poll on its dma-buf), copies and shows it; the emulator runs up to GO2_PRESENT_DEPTH frames ahead (2). GO2_PRESENT_ASYNC=0 is the old path, GO2_PRESENT_STATS=1 prints the waits. With the vendor's driver nothing changes.
+
+Measured on the RG52 Mini in the panfrost mode on 2027-01-01, on the kernel whose RGA driver waits for the GPU itself (kernel_rk3562 d139b7cfd), Zelda: Ocarina of Time in mupen64plus_next, frames a second over 15 s: 45.9 without the patch, 45.1 with it two frames ahead and 45.7 with one. No torn copy with or without it (120 copies of each run made a second time after the GPU was done and compared). So on that kernel the thread gives nothing that can be measured, and the image goes without it. It is kept for a kernel that has no such wait: there it is what makes the picture whole.
+
+For RetroArch v1.22.2 with the image's patches 0001-0016.
+
+diff --git a/deps/libgo2/src/display.c b/deps/libgo2/src/display.c
+index b086e1b..db43232 100644
+--- a/deps/libgo2/src/display.c
++++ b/deps/libgo2/src/display.c
+@@ -38,6 +38,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ #include <stdbool.h>
+ #include <pthread.h>
+ #include <semaphore.h>
++#include <poll.h>
++#include <time.h>
+ 
+ #include <rga/RgaApi.h>
+ 
+@@ -72,12 +74,23 @@ typedef struct go2_surface
+     uint32_t format;
+     int prime_fd;
+     uint8_t* map;
++    /* Deferred copies (see go2_async_mode), guarded by go2_async_mutex */
++    bool gbm;               /* a buffer of a context's GBM surface */
++    int busy;               /* copies of it the presenter's thread has yet to make */
++    bool unlock_pending;    /* go2_context_surface_unlock() came while busy */
+ } go2_surface_t;
+ 
+ typedef struct go2_frame_buffer
+ {
+     go2_surface_t* surface;
+     uint32_t fb_id;
++    /* A copy the presenter's thread makes into this buffer before it shows
++       it; src is NULL when the buffer was filled by the post itself. */
++    go2_surface_t* src;
++    int srcX, srcY, srcWidth, srcHeight;
++    int dstX, dstY, dstWidth, dstHeight;
++    go2_rotation_t rotation;
++    int scale_mode;
+ } go2_frame_buffer_t;
+ 
+ typedef struct go2_presenter
+@@ -93,8 +106,51 @@ typedef struct go2_presenter
+     sem_t usedSem;
+     volatile bool terminating;
+     bool managed;
++    int asyncBusy;          /* deferred copies not made yet (go2_async_mutex) */
++    long postBlockedUs;     /* what the posts waited, for the statistics (go2_async_mutex) */
++    long postBlockedMaxUs;
+ } go2_presenter_t;
+ 
++/* Deferred copies, for Mesa.
++
++   go2_presenter_post() copies the frame with the RGA at once. For a GBM buffer
++   that has just been swapped this is right with the ARM driver, whose
++   eglSwapBuffers() returns when the frame is drawn. Mesa's returns when the
++   frame is queued: the GPU is still drawing, and a copy made at once shows the
++   picture in tiles, some of them from an older frame and some black.
++
++   Waiting for the GPU in the post would be correct and slow: the caller would
++   stand still for as long as the GPU draws, in every frame, where it should be
++   preparing the next one. So with Mesa the copy of a context's buffer is left
++   to the presenter's thread, which waits for the GPU first (the buffer's
++   dma-buf polls readable when the job that writes it is done). The caller's
++   go2_context_surface_unlock() of such a buffer is put off until the copy is
++   made.
++
++   The caller may be two frames ahead of the copies, which is what the
++   presenter's three scanout buffers allow anyway (one on the screen, two
++   queued). One frame ahead is not enough: a core that draws a heavy frame and
++   then repeats it (a 20 fps game at 60 Hz) would stand in the post of the
++   second repeat until the GPU has drawn the heavy frame, instead of emulating
++   the next one meanwhile. Mesa's GBM surface has four buffers: two waiting for
++   their copies, one just swapped, one to draw into.
++
++   GO2_PRESENT_ASYNC=0 or 1 overrides the choice by the EGL vendor;
++   GO2_PRESENT_DEPTH=1 or 2 is how many frames the caller may be ahead;
++   GO2_PRESENT_STATS=1 prints what the thread spent every 300 frames. */
++static pthread_mutex_t go2_async_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t go2_async_cond = PTHREAD_COND_INITIALIZER;
++static int go2_async_mode;      /* 0 = not decided (off), 1 = on, -1 = off */
++static int go2_async_stats;
++static int go2_async_depth = 2;
++
++static long go2_us_since(const struct timespec* start)
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return (now.tv_sec - start->tv_sec) * 1000000L + (now.tv_nsec - start->tv_nsec) / 1000;
++}
++
+ 
+ go2_display_t* go2_display_create()
+ {
+@@ -859,6 +915,91 @@ typedef struct go2_presenter
+ 
+ #define BUFFER_COUNT (3)
+ 
++/* Clear the scanout buffer to the background colour and copy the frame in. */
++static void go2_presenter_fill_and_blit(go2_presenter_t* presenter, go2_frame_buffer_t* dstFrameBuffer,
++    go2_surface_t* surface, int srcX, int srcY, int srcWidth, int srcHeight,
++    int dstX, int dstY, int dstWidth, int dstHeight, go2_rotation_t rotation, int scale_mode)
++{
++    go2_surface_t* dstSurface = go2_frame_buffer_surface_get(dstFrameBuffer);
++
++    rga_info_t dst = { 0 };
++    dst.fd = go2_surface_prime_fd(dstSurface);
++    dst.mmuFlag = 1;
++    dst.rect.xoffset = 0;
++    dst.rect.yoffset = 0;
++    dst.rect.width = go2_surface_width_get(dstSurface);
++    dst.rect.height = go2_surface_height_get(dstSurface);
++    dst.rect.wstride = go2_surface_stride_get(dstSurface) / (go2_drm_format_get_bpp(go2_surface_format_get(dstSurface)) / 8);
++    dst.rect.hstride = go2_surface_height_get(dstSurface);
++    dst.rect.format = go2_rkformat_get(go2_surface_format_get(dstSurface));
++    dst.color = presenter->background_color;
++
++    int ret = c_RkRgaColorFill(&dst);
++    if (ret)
++    {
++        printf("c_RkRgaColorFill failed.\n");
++    }
++
++
++    go2_surface_blit(surface, srcX, srcY, srcWidth, srcHeight, dstSurface, dstX, dstY, dstWidth, dstHeight, rotation, scale_mode);
++}
++
++/* In the presenter's thread: the copy that go2_presenter_post() left to it. */
++static void go2_presenter_deferred_copy(go2_presenter_t* presenter, go2_frame_buffer_t* dstFrameBuffer)
++{
++    static long frames, us_gpu, us_rga, max_gpu;
++    long us_post, max_post;
++    go2_surface_t* src = dstFrameBuffer->src;
++    struct pollfd pfd = { 0 };
++    struct timespec t0;
++    long us;
++    int ret;
++
++    /* The GPU: readable means that no job is writing the buffer any more. */
++    clock_gettime(CLOCK_MONOTONIC, &t0);
++    pfd.fd = go2_surface_prime_fd(src);
++    pfd.events = POLLIN;
++    do
++    {
++        ret = poll(&pfd, 1, 1000);
++    } while (ret < 0 && errno == EINTR);
++    if (ret == 0)
++    {
++        printf("go2: the GPU did not finish a frame within a second.\n");
++    }
++    us = go2_us_since(&t0);
++    us_gpu += us;
++    if (us > max_gpu) max_gpu = us;
++
++    clock_gettime(CLOCK_MONOTONIC, &t0);
++    go2_presenter_fill_and_blit(presenter, dstFrameBuffer, src,
++        dstFrameBuffer->srcX, dstFrameBuffer->srcY, dstFrameBuffer->srcWidth, dstFrameBuffer->srcHeight,
++        dstFrameBuffer->dstX, dstFrameBuffer->dstY, dstFrameBuffer->dstWidth, dstFrameBuffer->dstHeight,
++        dstFrameBuffer->rotation, dstFrameBuffer->scale_mode);
++    us_rga += go2_us_since(&t0);
++
++    pthread_mutex_lock(&go2_async_mutex);
++    dstFrameBuffer->src = NULL;
++    --src->busy;
++    --presenter->asyncBusy;
++    us_post = presenter->postBlockedUs;
++    max_post = presenter->postBlockedMaxUs;
++    if (go2_async_stats && frames + 1 >= 300)
++    {
++        presenter->postBlockedUs = presenter->postBlockedMaxUs = 0;
++    }
++    pthread_cond_broadcast(&go2_async_cond);
++    pthread_mutex_unlock(&go2_async_mutex);
++
++    if (go2_async_stats && ++frames >= 300)
++    {
++        printf("go2: deferred copies, %ld frames: GPU wait %ld us (max %ld), RGA %ld us; post blocked %ld us (max %ld)\n",
++            frames, us_gpu / frames, max_gpu, us_rga / frames, us_post / frames, max_post);
++        fflush(stdout);
++        frames = us_gpu = us_rga = max_gpu = 0;
++    }
++}
++
+ static void* go2_presenter_renderloop(void* arg)
+ {
+     go2_presenter_t* presenter = (go2_presenter_t*)arg;
+@@ -884,6 +1025,11 @@ static void* go2_presenter_renderloop(void* arg)
+         pthread_mutex_unlock(&presenter->queueMutex);
+ 
+ 
++        if (dstFrameBuffer->src)
++        {
++            go2_presenter_deferred_copy(presenter, dstFrameBuffer);
++        }
++
+         go2_display_present(presenter->display, dstFrameBuffer);
+ 
+         if (prevFrameBuffer)
+@@ -971,6 +1117,17 @@ void go2_presenter_destroy(go2_presenter_t* presenter)
+ 
+             go2_surface_t* surface = frameBuffer->surface;
+ 
++            if (frameBuffer->src)
++            {
++                /* a copy the thread did not get to: nobody will make it now */
++                pthread_mutex_lock(&go2_async_mutex);
++                --frameBuffer->src->busy;
++                --presenter->asyncBusy;
++                frameBuffer->src = NULL;
++                pthread_cond_broadcast(&go2_async_cond);
++                pthread_mutex_unlock(&go2_async_mutex);
++            }
++
+             go2_frame_buffer_destroy(frameBuffer);
+             go2_surface_destroy(surface);
+         }
+@@ -991,6 +1148,9 @@ void go2_presenter_destroy(go2_presenter_t* presenter)
+ 
+ void go2_presenter_post(go2_presenter_t* presenter, go2_surface_t* surface, int srcX, int srcY, int srcWidth, int srcHeight, int dstX, int dstY, int dstWidth, int dstHeight, go2_rotation_t rotation, int scale_mode)
+ {
++    struct timespec postStart;
++    clock_gettime(CLOCK_MONOTONIC, &postStart);
++
+     sem_wait(&presenter->freeSem);
+ 
+ 
+@@ -1007,30 +1167,44 @@ void go2_presenter_post(go2_presenter_t* presenter, go2_surface_t* surface, int
+     pthread_mutex_unlock(&presenter->queueMutex);
+ 
+ 
+-    go2_surface_t* dstSurface = go2_frame_buffer_surface_get(dstFrameBuffer);
+-
+-    rga_info_t dst = { 0 };
+-    dst.fd = go2_surface_prime_fd(dstSurface);
+-    dst.mmuFlag = 1;
+-    dst.rect.xoffset = 0;
+-    dst.rect.yoffset = 0;
+-    dst.rect.width = go2_surface_width_get(dstSurface);
+-    dst.rect.height = go2_surface_height_get(dstSurface);
+-    dst.rect.wstride = go2_surface_stride_get(dstSurface) / (go2_drm_format_get_bpp(go2_surface_format_get(dstSurface)) / 8);
+-    dst.rect.hstride = go2_surface_height_get(dstSurface);
+-    dst.rect.format = go2_rkformat_get(go2_surface_format_get(dstSurface));
+-    dst.color = presenter->background_color;
++    if (presenter->managed && go2_async_mode > 0 && surface->gbm)
++    {
++        /* Mesa and a buffer the GPU may still be drawing: the thread copies
++           it. The caller stays at most go2_async_depth frames ahead. */
++        long blocked;
+ 
+-    int ret = c_RkRgaColorFill(&dst);
+-    if (ret)
++        pthread_mutex_lock(&go2_async_mutex);
++        while (presenter->asyncBusy >= go2_async_depth)
++        {
++            pthread_cond_wait(&go2_async_cond, &go2_async_mutex);
++        }
++        ++presenter->asyncBusy;
++        ++surface->busy;
++        blocked = go2_us_since(&postStart);
++        presenter->postBlockedUs += blocked;
++        if (blocked > presenter->postBlockedMaxUs) presenter->postBlockedMaxUs = blocked;
++        pthread_mutex_unlock(&go2_async_mutex);
++
++        dstFrameBuffer->srcX = srcX;
++        dstFrameBuffer->srcY = srcY;
++        dstFrameBuffer->srcWidth = srcWidth;
++        dstFrameBuffer->srcHeight = srcHeight;
++        dstFrameBuffer->dstX = dstX;
++        dstFrameBuffer->dstY = dstY;
++        dstFrameBuffer->dstWidth = dstWidth;
++        dstFrameBuffer->dstHeight = dstHeight;
++        dstFrameBuffer->rotation = rotation;
++        dstFrameBuffer->scale_mode = scale_mode;
++        dstFrameBuffer->src = surface;
++    }
++    else
+     {
+-        printf("c_RkRgaColorFill failed.\n");
++        dstFrameBuffer->src = NULL;
++        go2_presenter_fill_and_blit(presenter, dstFrameBuffer, surface,
++            srcX, srcY, srcWidth, srcHeight, dstX, dstY, dstWidth, dstHeight, rotation, scale_mode);
+     }
+ 
+ 
+-    go2_surface_blit(surface, srcX, srcY, srcWidth, srcHeight, dstSurface, dstX, dstY, dstWidth, dstHeight, rotation, scale_mode);
+-
+-
+     pthread_mutex_lock(&presenter->queueMutex);
+     go2_queue_push(presenter->usedFrameBuffers, dstFrameBuffer);
+     pthread_mutex_unlock(&presenter->queueMutex);
+@@ -1038,7 +1212,9 @@ void go2_presenter_post(go2_presenter_t* presenter, go2_surface_t* surface, int
+     sem_post(&presenter->usedSem);
+ }
+ 
+-#define BUFFER_MAX (3)
++/* Mesa's GBM surface has four buffers, and with deferred copies more than one
++   of them is locked at a time, so all four come into use. */
++#define BUFFER_MAX (4)
+ 
+ typedef struct buffer_surface_pair
+ {
+@@ -1199,6 +1375,22 @@ go2_context_t* go2_context_create(go2_display_t* display, int width, int height,
+     printf("EGL: ClientExtensions=%s\n", eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS));
+     printf("\n");
+ 
++    {
++        /* "Mesa Project"; the ARM driver says "ARM" and its swap waits for the GPU */
++        const char* vendor = eglQueryString(result->eglDisplay, EGL_VENDOR);
++        const char* env = getenv("GO2_PRESENT_ASYNC");
++        if (env && *env)
++            go2_async_mode = (*env != '0') ? 1 : -1;
++        else
++            go2_async_mode = (vendor && strstr(vendor, "Mesa")) ? 1 : -1;
++        env = getenv("GO2_PRESENT_STATS");
++        go2_async_stats = (env && *env && *env != '0') ? 1 : 0;
++        env = getenv("GO2_PRESENT_DEPTH");
++        if (env && *env)
++            go2_async_depth = (*env == '1') ? 1 : 2;
++        printf("go2: deferred copies %s, %d ahead\n", go2_async_mode > 0 ? "on" : "off", go2_async_depth);
++    }
++
+ 
+     EGLConfig eglConfig = FindConfig(result->eglDisplay, attributes->red_bits, attributes->green_bits,
+         attributes->blue_bits, attributes->alpha_bits, attributes->depth_bits, attributes->stencil_bits);
+@@ -1261,8 +1453,53 @@ err_00:
+     return NULL;
+ }
+ 
++/* Give back to GBM the buffers whose unlock was put off and whose copy the
++   presenter's thread has made since. In the caller's (GL) thread only. */
++static void go2_context_release_pending(go2_context_t* context)
++{
++    for (int i = 0; i < context->bufferCount; ++i)
++    {
++        buffer_surface_pair_t* pair = &context->bufferMap[i];
++        bool release = false;
++
++        pthread_mutex_lock(&go2_async_mutex);
++        if (pair->surface->unlock_pending && !pair->surface->busy)
++        {
++            pair->surface->unlock_pending = false;
++            release = true;
++        }
++        pthread_mutex_unlock(&go2_async_mutex);
++
++        if (release)
++        {
++            gbm_surface_release_buffer(context->gbmSurface, pair->gbmBuffer);
++        }
++    }
++}
++
+ void go2_context_destroy(go2_context_t* context)
+ {
++    /* The presenter's thread may still have one of our buffers to copy: not
++       under its feet. Two seconds at most, should the presenter be gone. */
++    {
++        struct timespec until;
++        clock_gettime(CLOCK_REALTIME, &until);
++        until.tv_sec += 2;
++
++        pthread_mutex_lock(&go2_async_mutex);
++        for (;;)
++        {
++            bool busy = false;
++            for (int i = 0; i < context->bufferCount; ++i)
++            {
++                if (context->bufferMap[i].surface->busy) busy = true;
++            }
++            if (!busy || pthread_cond_timedwait(&go2_async_cond, &go2_async_mutex, &until) != 0)
++                break;
++        }
++        pthread_mutex_unlock(&go2_async_mutex);
++    }
++
+     eglDestroyContext(context->eglDisplay, context->eglContext);
+     eglDestroySurface(context->eglDisplay, context->eglSurface);
+     gbm_surface_destroy(context->gbmSurface);
+@@ -1294,6 +1531,8 @@ void go2_context_make_current(go2_context_t* context)
+ 
+ void go2_context_swap_buffers(go2_context_t* context)
+ {
++    go2_context_release_pending(context);
++
+     EGLBoolean ret = eglSwapBuffers(context->eglDisplay, context->eglSurface);
+     if (ret == EGL_FALSE)
+     {
+@@ -1347,6 +1586,7 @@ go2_surface_t* go2_context_surface_lock(go2_context_t* context)
+         surface->height = gbm_bo_get_height(bo);
+         surface->stride = gbm_bo_get_stride(bo);
+         surface->format = context->drmFourCC;
++        surface->gbm = true;
+ 
+ 
+         buffer_surface_pair_t* pair = &context->bufferMap[context->bufferCount++];
+@@ -1377,5 +1617,21 @@ void go2_context_surface_unlock(go2_context_t* context, go2_surface_t* surface)
+         abort();
+     }
+ 
+-    gbm_surface_release_buffer(context->gbmSurface, bo);
++    /* A buffer the presenter's thread has yet to copy stays locked, or the
++       next frame could be drawn into it; it is given back once the copy is
++       made (here, at a later unlock, or at the next swap). */
++    pthread_mutex_lock(&go2_async_mutex);
++    if (surface->busy)
++    {
++        surface->unlock_pending = true;
++        bo = NULL;
++    }
++    pthread_mutex_unlock(&go2_async_mutex);
++
++    if (bo)
++    {
++        gbm_surface_release_buffer(context->gbmSurface, bo);
++    }
++
++    go2_context_release_pending(context);
+ }
