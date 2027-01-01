@@ -48,9 +48,9 @@ bitness="$(getconf LONG_BIT)"
 	 fi
 	  make clean
 	  if [[ "$bitness" == "32" ]]; then
-		make platform=Odroidgoa -lto -j$(nproc)
+		make platform=Odroidgoa -j$(nproc)
 	  else
-		make platform=unix_RK3326 -lto -j$(nproc)
+		make platform=unix_RK3326 -j$(nproc)
 	  fi
 
 	  if [[ $? != "0" ]]; then
