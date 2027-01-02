@@ -18,7 +18,9 @@ bitness="$(getconf LONG_BIT)"
 # libretro-common resynced.
 # ad9d717 (2026-12-17), for 1.14: MADAM timing (44 ticks per CCoB), a system and CEL engine overclock
 # option, back-facing texels of arbitrary-mapped cels culled, CHD mapping hints off on old VFS.
-commit="ad9d717a44076282f059830ddf52f716bbd844d2"
+# 1cff154 (2027-01-02, the owner: take it in 1.17), 2 commits on: the rasterizer of freely placed cels
+# rewritten against a real MADAM (edges, back faces, mirrored scaling, the 12.20 row steps).
+commit="1cff154bee0fa01c50993d5a1cf4e6c289c92e74"
 
 	# Libretro opera build
 	if [[ "$var" == "opera" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then

@@ -25,7 +25,9 @@ bitness="$(getconf LONG_BIT)"
 # master of 2027-01-01 (2f7570f), 17 commits after 4271373 (the upstream check of 2027-01-01, the owner:
 # take them in 1.17): AppleWin 1.33's Appletini card for slot 7, a save state named by the disk in the
 # drive, the auxiliary slot's banks in an old state, compiler fixes.
-commit="2f7570f1f27945386c33d4dbdc3bfbf4dabef403"
+# master of 2027-01-01 (0e2da97), 5 commits after 2f7570f (the upstream check of 2027-01-02, the owner:
+# take it in 1.17): vsync set through the renderer that is in use, a timer when there is none.
+commit="0e2da973011e30613e66e30add025a91a62ff655"
 SDL_IMAGE_TAG="release-3.4.10"
 
 	# applewin standalone package

@@ -12,6 +12,13 @@
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
 
+# dArkOS RG52 Mini: pinned, and the image takes the core and its jar from this one build: the two talk over
+# a pipe and have to be of one version (an older core with a newer jar drew a white, torn picture).
+# 88ddf43 (2027-01-02, v1.54 and two fixes after it; the owner: take it in 1.17).
+# patch 0001 of christianhaitian's set (saves in /dev/shm/j2me/rms) is not applied: the image's jar never had
+# it, and the saves would move.
+commit="88ddf43fa768ed1388e40bd835f8366ef9d2e69c"
+
 	# Libretro freej2me build
 	if [[ "$var" == "freej2me-plus" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
 	 cd $cur_wd
@@ -22,6 +29,7 @@ bitness="$(getconf LONG_BIT)"
 		  echo "There was an error while cloning the hex007/freej2me git.  Is Internet active or did the git location change?  Stopping here."
 		  exit 1
 		fi
+		git -C freej2me-plus checkout -q $commit || exit 1
 		cp patches/freej2me-plus-patch* freej2me-plus/.
 	  fi
 
@@ -42,7 +50,14 @@ bitness="$(getconf LONG_BIT)"
 	  done
 	 fi 
 
-      ant #This creates the needed freej2me-plus-lr.jar for this emulator.  It will need to be copied to the bios folder.
+	  # Java 1.5 class files: OpenJDK 21 no longer writes them
+	  sed -i '/source\.version\|target\.version/s/value="[^"]*"/value="1.8"/' build.xml
+	  ant #This creates the needed freej2me-plus-lr.jar for this emulator.  It will need to be copied to the bios folder.
+	  if [[ $? != "0" ]]; then
+		echo " "
+		echo "There was an error while building freej2me-plus-lr.jar.  Stopping here."
+		exit 1
+	  fi
 	  make -j$(nproc) -C ./src/libretro
 
 	  if [[ $? != "0" ]]; then
