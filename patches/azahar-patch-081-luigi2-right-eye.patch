@@ -1,0 +1,87 @@
+Luigi's Mansion 2: the scene is drawn once, not twice
+
+With the 3D slider down the game draws its scene from two places half a pixel apart into the two halves of a target and blends them: its own antialiasing, and half of the GPU's work on this console. With the slider up the two are the two eyes, and the right one, never shown with 3D off, is left out by the eye skip. So the title gets the slider at 10% (TitleSwitches), while the option is at 0%, 3D is off and the right eye is not to be drawn; persist_gammaos_azahar_nano_title_3d in the environment keeps it down.
+
+The skip did not see the game's eyes: it copies each with a border, 256x416, and the screen's framebuffer lies 16 rows into the copy. OnDisplayTransferEye takes such a copy for the top screen's image when one of the framebuffer's addresses is there.
+
+Found and measured by the libmali session on the RG52 Mini on 2027-01-02 (1.17-20270101193910, performance, one run each): the title screen 9.8 -> 19.4 frames a second on ARM's driver, 11.5 -> 19.6 on malisx2; 770 pictures in series from the first minutes of the game without a flash. Super Mario 3D Land 60.0 before and after, Castlevania: Mirror of Fate the same within the spread of a run. Lost: the game's own antialiasing, and the left eye stands a little to the side.
+
+--- a/src/citra_libretro/core_settings.cpp
++++ b/src/citra_libretro/core_settings.cpp
+@@ -1162,9 +1162,14 @@
+     u64 program_id;
+     int stereo_skip;
+     int gpu_flush_lag;
++    int factor_3d; // (081) the 3D slider, see ParseFactor3D
+ };
+-static constexpr std::array<TitleSwitches, 1> title_switches{{
+-    {0x000400000009E500, 1, 24}, // Castlevania: Lords of Shadow - Mirror of Fate
++static constexpr std::array<TitleSwitches, 5> title_switches{{
++    {0x000400000009E500, 1, 24, -1}, // Castlevania: Lords of Shadow - Mirror of Fate
++    {0x0004000000076500, -1, -1, 10}, // Luigi's Mansion 2 (Europe)
++    {0x0004000000055F00, -1, -1, 10}, // Luigi's Mansion: Dark Moon (USA)
++    {0x0004000000076400, -1, -1, 10}, // Luigi Mansion 2 (Japan)
++    {0x00040000000D0000, -1, -1, 10}, // Luigi's Mansion 2 (Taiwan)
+ }};
+ 
+ /// What an option at Auto leaves: the title's value, unless the switch's environment variable
+@@ -1219,9 +1224,26 @@
+                                                                     : -1;
+ }
+ 
++/// dArkOS (081): the 3D slider for a title that draws its scene twice with the slider down as well.
++/// Luigi's Mansion 2 draws it from two places half a pixel apart and blends the two, its own
++/// antialiasing; with the slider up they are the two eyes, and the right one, never shown, is left
++/// out (RasterizerVulkan::OnDisplayTransferEye). Only when the option is at 0%, 3D is off and the
++/// right eye is not to be drawn. persist_gammaos_azahar_nano_title_3d in the environment (any
++/// value) keeps the slider down.
++static void ParseFactor3D() {
++    int factor = std::stoi(LibRetro::FetchVariable(config::layout::factor_3d, "0"));
++    if (factor == 0 && Settings::values.disable_right_eye_render.GetValue() &&
++        Settings::values.render_3d.GetValue() == Settings::StereoRenderOption::Off) {
++        factor = std::max(0, AutoSwitch("persist_gammaos_azahar_nano_title_3d",
++                                        &TitleSwitches::factor_3d));
++    }
++    Settings::values.factor_3d = static_cast<u32>(factor);
++}
++
+ void SetTitle(u64 program_id) {
+     settings.program_id = program_id;
+     ParseStereoSwitches();
++    ParseFactor3D();
+     LOG_INFO(Frontend, "title {:016X}: stereo_skip {}, async_gpu_flush_lag {} (-1: property)",
+              program_id, Settings::values.gammaos_stereo_skip.load(),
+              Settings::values.gammaos_async_gpu_flush_lag.load());
+@@ -1330,8 +1352,7 @@
+     Settings::values.render_3d =
+         GetStereoRenderOption(LibRetro::FetchVariable(config::layout::render_3d, "off"));
+ 
+-    Settings::values.factor_3d =
+-        static_cast<u32>(std::stoi(LibRetro::FetchVariable(config::layout::factor_3d, "0")));
++    ParseFactor3D();
+ 
+     // EmuWindow::get3DMode() forces the mode Off on mobile builds while
+     // render_3d_which_display is None, which is its default and which no
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -1916,7 +1916,19 @@
+     const bool offset_ok = fb.address_right1 != 0 && d1 != 0 && d1 == d2;
+     const PAddr out = config.GetPhysicalOutputAddress();
+     const PAddr in = config.GetPhysicalInputAddress();
+-    const bool is_top = config.output_width.Value() == 240 && config.output_height.Value() == 400;
++    // dArkOS (081): an image copied with a border is the top screen's as well, when the screen's
++    // framebuffer lies 16 rows into it: Luigi's Mansion 2 copies 256x416.
++    const auto bordered_top = [&] {
++        if (config.output_width.Value() != 256 || config.output_height.Value() != 416) {
++            return false;
++        }
++        const PAddr shown = out + 16 * 256 * Pica::BytesPerPixel(config.output_format);
++        return shown == fb.address_left1 || shown == fb.address_left2 ||
++               shown == fb.address_right1 || shown == fb.address_right2;
++    };
++    const bool is_top =
++        (config.output_width.Value() == 240 && config.output_height.Value() == 400) ||
++        bordered_top();
+     const bool pair_of_left = offset_ok && is_top && in == eye_rt &&
+                               static_cast<s64>(out) == static_cast<s64>(eye_left_out) + d1;
+     // dArkOS: draws into this target were left out as a right eye's. The image is only fit for
